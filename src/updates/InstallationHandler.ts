@@ -25,9 +25,9 @@ const nativeUpdater =
   requireOptionalNativeModule<NativeTeleDriveUpdater>('TeleDriveUpdater');
 
 export function computeVersionCodeFromSemver(version: string): number {
-  const clean = version.trim().replace(/^v/i, '').split('-')[0] ?? '1.0.0';
+  const clean = version.trim().replace(/^v/i, '').split('-')[0] ?? '0.0.1';
   const [majRaw, minRaw, patRaw] = clean.split('.');
-  const maj = Math.max(0, Number.parseInt(majRaw ?? '1', 10) || 0);
+  const maj = Math.max(0, Number.parseInt(majRaw ?? '0', 10) || 0);
   const min = Math.max(0, Number.parseInt(minRaw ?? '0', 10) || 0);
   const pat = Math.max(0, Number.parseInt(patRaw ?? '0', 10) || 0);
   const computed = maj * 10000 + min * 100 + pat;
@@ -56,7 +56,7 @@ export const InstallationHandler = {
         const info = await nativeUpdater.getInstalledBuildInfo();
         return {
           packageName: info.packageName,
-          version: info.versionName || '1.0.0',
+          version: info.versionName || '0.0.1',
           buildNumber: Number(info.versionCode) || 1,
           platform: 'android',
           supportedAbis:
@@ -70,7 +70,7 @@ export const InstallationHandler = {
       }
     }
 
-    const expoVersion = Constants.expoConfig?.version ?? '1.0.0';
+    const expoVersion = Constants.expoConfig?.version ?? '0.0.1';
     const rawCode = Constants.expoConfig?.android?.versionCode;
     return {
       packageName: Constants.expoConfig?.android?.package ?? 'com.teledrive.app',

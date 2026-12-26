@@ -78,7 +78,7 @@ export default function AboutApplicationSettingsScreen() {
 
   const appName = Constants.expoConfig?.name ?? 'TeleDrive';
   const appVersion =
-    installedInfo?.version ?? Constants.expoConfig?.version ?? '1.0.0';
+    installedInfo?.version ?? Constants.expoConfig?.version ?? '0.0.1';
   const buildNumber =
     installedInfo?.buildNumber ?? Constants.expoConfig?.android?.versionCode;
 

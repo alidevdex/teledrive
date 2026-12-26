@@ -44,6 +44,7 @@ example
 /android
 
 # local build artifacts, native shared libraries & release archives
+package-lock.json
 *.zip
 *.apk
 *.so

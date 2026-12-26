@@ -45,7 +45,7 @@ function createInitialState(): UpdateManagerState {
     appRepo: APP_GITHUB_REPO,
     referenceRepo: REFERENCE_TELEDRIVE_REPO,
     activeRepo: APP_GITHUB_REPO,
-    installedVersion: '1.0.0',
+    installedVersion: '0.0.1',
     installedBuildNumber: 1,
     deviceAbis: [],
     latestRelease: null,
