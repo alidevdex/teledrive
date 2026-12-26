@@ -66,12 +66,21 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
 
+      - name: Cache compiled TDLib native libraries
+        id: tdlib-cache
+        uses: actions/cache@v4
+        with:
+          path: modules/teledrive-tdlib/android/src/main/jniLibs
+          key: tdlib-jsonjava-v1.8.73-openssl-1.1.1w-ndk27-release
+
       - name: Install TDLib & OpenSSL build tools
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build gperf php-cli perl make curl tar
 
       - name: Build OpenSSL 1.1.1w for Android ABIs
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p /tmp/td-openssl /tmp/td-src
           curl -fsSL https://www.openssl.org/source/openssl-1.1.1w.tar.gz -o /tmp/openssl-1.1.1w.tar.gz
@@ -91,6 +100,7 @@ jobs:
           done
 
       - name: Build official TDLib libtdjsonjava.so (TD_ANDROID_JSON_JAVA=ON)
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/tdlib/td.git /tmp/td-official
           cd /tmp/td-official/example/android

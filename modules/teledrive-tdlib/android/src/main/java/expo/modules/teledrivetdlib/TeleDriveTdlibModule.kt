@@ -10,7 +10,7 @@ import android.util.Base64
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
 import org.drinkless.tdlib.JsonClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -130,14 +130,14 @@ class TeleDriveTdlibModule : Module() {
     }
 
     AsyncFunction("getConnectionState") {
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         buildConnectionStateMap(attemptAutoRestore = true)
       }
     }
 
     AsyncFunction("reconnect") {
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         tryAutoRestoreSession()
         if (currentAuthState == "authorizationStateReady") {
           try {
@@ -165,7 +165,7 @@ class TeleDriveTdlibModule : Module() {
     AsyncFunction("initializeSession") { apiId: Int, apiHash: String ->
       require(apiId > 0 && apiHash.isNotBlank()) { "Valid Telegram API credentials required" }
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         initializeSessionInternal(apiId, apiHash.trim(), persistCreds = true)
       }
     }
@@ -173,7 +173,7 @@ class TeleDriveTdlibModule : Module() {
     AsyncFunction("sendPhoneNumber") { phoneNumber: String ->
       require(phoneNumber.isNotBlank()) { "Phone number is required" }
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         ensureClientActive()
         val settings = JSONObject()
           .put("@type", "phoneNumberAuthenticationSettings")
@@ -206,7 +206,7 @@ class TeleDriveTdlibModule : Module() {
     AsyncFunction("submitAuthCode") { code: String ->
       require(code.isNotBlank()) { "Verification code is required" }
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         ensureClientActive()
         val request = JSONObject()
           .put("@type", "checkAuthenticationCode")
@@ -234,7 +234,7 @@ class TeleDriveTdlibModule : Module() {
     AsyncFunction("submitPassword") { password: String ->
       require(password.isNotEmpty()) { "2FA password is required" }
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         ensureClientActive()
         val request = JSONObject()
           .put("@type", "checkAuthenticationPassword")
@@ -250,7 +250,7 @@ class TeleDriveTdlibModule : Module() {
 
     AsyncFunction("logout") {
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         try {
           if (clientId != 0 && currentAuthState != "authorizationStateClosed") {
             sendRequest(JSONObject().put("@type", "logOut"), 15_000L)
@@ -276,7 +276,7 @@ class TeleDriveTdlibModule : Module() {
       require(title.isNotBlank()) { "Channel title required" }
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         try {
           sendRequest(
             JSONObject()
@@ -327,7 +327,7 @@ class TeleDriveTdlibModule : Module() {
             info["accessible"] == true
           ) {
             cachedStorageChannelId = chatId.toString()
-            return@withContext info
+            return@runBlocking info
           }
         }
         null
@@ -339,7 +339,7 @@ class TeleDriveTdlibModule : Module() {
       require(description.isNotBlank()) { "Channel description required" }
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val created = sendRequest(
           JSONObject()
             .put("@type", "createNewSupergroupChat")
@@ -363,9 +363,9 @@ class TeleDriveTdlibModule : Module() {
       require(channelId.isNotBlank()) { "Channel ID required" }
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
-        val parsedId = channelId.toLongOrNull() ?: return@withContext null
-        val info = inspectChannelIfMatching(parsedId, expectedTitle = null) ?: return@withContext null
+      runBlocking(Dispatchers.IO) {
+        val parsedId = channelId.toLongOrNull() ?: return@runBlocking null
+        val info = inspectChannelIfMatching(parsedId, expectedTitle = null) ?: return@runBlocking null
         if (info["accessible"] == true && info["isPrivate"] == true) {
           cachedStorageChannelId = parsedId.toString()
         }
@@ -381,7 +381,7 @@ class TeleDriveTdlibModule : Module() {
         ?: throw IllegalArgumentException("Invalid storage channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val doc = JSONObject()
           .put("@type", "inputDocument")
           .put(
@@ -457,7 +457,7 @@ class TeleDriveTdlibModule : Module() {
       }
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val numericId = fileId.toIntOrNull()
         val tdFileId = if (numericId != null && numericId > 0) {
           numericId
@@ -520,7 +520,7 @@ class TeleDriveTdlibModule : Module() {
 
     AsyncFunction("cancelTransfer") { transferId: String ->
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val cleanKey = transferId.removePrefix("file://").trim()
         val pendingUpload = pendingUploadMsgByPath[cleanKey]
         if (pendingUpload != null) {
@@ -539,12 +539,12 @@ class TeleDriveTdlibModule : Module() {
             )
           } catch (_: Throwable) {
           }
-          return@withContext true
+          return@runBlocking true
         }
 
         val mappedDownloadTdId = activeDownloadTdIdByKey[transferId]
-        val tdFileId = mappedDownloadTdId ?: transferId.toIntOrNull() ?: return@withContext false
-        if (tdFileId <= 0) return@withContext false
+        val tdFileId = mappedDownloadTdId ?: transferId.toIntOrNull() ?: return@runBlocking false
+        if (tdFileId <= 0) return@runBlocking false
         try {
           sendRequest(
             JSONObject()
@@ -620,11 +620,11 @@ class TeleDriveTdlibModule : Module() {
 
     AsyncFunction("configureProxy") { enabled: Boolean, proxyType: String, host: String, port: Int, secret: String ->
       requireTdlibReady()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         ensureClientActive()
         if (!enabled) {
           sendRequest(JSONObject().put("@type", "disableProxy"), 10_000L)
-          return@withContext mapOf("applied" to true, "enabled" to false)
+          return@runBlocking mapOf("applied" to true, "enabled" to false)
         }
         require(host.isNotBlank() && port in 1..65535) { "Valid proxy host and port required" }
         val proxyObj = buildTdProxyObject(proxyType, host.trim(), port, secret.trim())
@@ -647,7 +647,7 @@ class TeleDriveTdlibModule : Module() {
     AsyncFunction("pingProxy") { proxyType: String, host: String, port: Int, secret: String ->
       requireTdlibReady()
       require(host.isNotBlank() && port in 1..65535) { "Valid proxy host and port required" }
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         ensureClientActive()
         val proxyObj = buildTdProxyObject(proxyType, host.trim(), port, secret.trim())
         val res = sendRequest(
@@ -667,7 +667,7 @@ class TeleDriveTdlibModule : Module() {
       val chatId = channelId.toLongOrNull() ?: throw IllegalArgumentException("Invalid channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         sendRequest(
           JSONObject()
             .put("@type", "setChatTitle")
@@ -689,7 +689,7 @@ class TeleDriveTdlibModule : Module() {
       val chatId = channelId.toLongOrNull() ?: throw IllegalArgumentException("Invalid channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         sendRequest(
           JSONObject()
             .put("@type", "setChatPhoto")
@@ -716,7 +716,7 @@ class TeleDriveTdlibModule : Module() {
       val chatId = channelId.toLongOrNull() ?: throw IllegalArgumentException("Invalid channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         sendRequest(
           JSONObject()
             .put("@type", "deleteChat")
@@ -735,7 +735,7 @@ class TeleDriveTdlibModule : Module() {
       val chatId = channelId.toLongOrNull() ?: throw IllegalArgumentException("Invalid channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val result = sendRequest(
           JSONObject()
             .put("@type", "searchChatMessages")
@@ -782,7 +782,7 @@ class TeleDriveTdlibModule : Module() {
       if (messageIds.isEmpty()) return@AsyncFunction emptyList<Double>()
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         val validIds = mutableListOf<Double>()
         val chunked = messageIds.map { it.toLong() }.chunked(50)
         for (chunk in chunked) {
@@ -812,7 +812,7 @@ class TeleDriveTdlibModule : Module() {
       val chatId = channelId.toLongOrNull() ?: throw IllegalArgumentException("Invalid channel ID")
       requireTdlibReady()
       requireAuthorized()
-      withContext(Dispatchers.IO) {
+      runBlocking(Dispatchers.IO) {
         sendRequest(
           JSONObject()
             .put("@type", "deleteMessages")
