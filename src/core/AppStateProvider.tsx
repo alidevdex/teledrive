@@ -1,0 +1,492 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { AppState } from 'react-native';
+
+import {
+  DEFAULT_ONBOARDING_STATE,
+  OnboardingRepository,
+  OnboardingState,
+} from '@/data/OnboardingRepository';
+import { SettingsRepository } from '@/data/SettingsRepository';
+import { VaultRepository } from '@/data/VaultRepository';
+import {
+  DEFAULT_TELEDRIVE_SETTINGS,
+  StorageAccount,
+  StorageFolder,
+  StoredFile,
+  TeleDriveSettings,
+} from '@/domain/models';
+import { TelegramClient } from '@/telegram/TelegramClient';
+
+export interface TourMeasurableNode {
+  measureInWindow?: (
+    callback: (x: number, y: number, width: number, height: number) => void,
+  ) => void;
+}
+
+export interface TourRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface AppStateContextValue {
+  ready: boolean;
+  folders: StorageFolder[];
+  files: StoredFile[];
+  account: StorageAccount;
+  settings: TeleDriveSettings;
+  onboardingState: OnboardingState;
+  authPromptDismissed: boolean;
+  tourActive: boolean;
+  tourStep: number;
+  tourUploadMenuDismissSignal: number;
+  tourUploadMenuOpenSignal: number;
+  setTourStep: (step: number) => void;
+  setTourUploadMenuDismissSignal: React.Dispatch<React.SetStateAction<number>>;
+  setTourUploadMenuOpenSignal: React.Dispatch<React.SetStateAction<number>>;
+  registerTourTarget: (id: string, ref: TourMeasurableNode | null) => void;
+  getTourTargetRefCallback: (id: string) => (ref: TourMeasurableNode | null) => void;
+  measureTourTarget: (
+    id: string,
+    options?: {
+      minDelayMs?: number;
+      viewport?: { width: number; height: number };
+    },
+  ) => Promise<TourRect | null>;
+  completeOnboarding: () => Promise<void>;
+  skipOnboarding: () => Promise<void>;
+  dismissAuthPrompt: () => void;
+  resetAuthPrompt: () => void;
+  completeTour: () => Promise<void>;
+  skipTour: () => Promise<void>;
+  restartProductTour: () => Promise<void>;
+  restartWelcomeOnboarding: () => Promise<void>;
+  refreshAll: () => Promise<void>;
+  createFolder: (name: string, parentId?: string | null) => Promise<void>;
+  renameFolder: (id: string, name: string) => Promise<void>;
+  deleteFolder: (id: string) => Promise<void>;
+  openFile: (id: string) => Promise<void>;
+  renameFile: (id: string, name: string) => Promise<void>;
+  moveFile: (id: string, targetFolderId: string | null) => Promise<void>;
+  moveFolder: (id: string, targetParentId: string | null) => Promise<void>;
+  deleteFile: (id: string) => Promise<void>;
+  updateSettings: (patch: Partial<TeleDriveSettings>) => Promise<void>;
+}
+
+const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+export function AppStateProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [folders, setFolders] = useState<StorageFolder[]>([]);
+  const [files, setFiles] = useState<StoredFile[]>([]);
+  const [account, setAccount] = useState<StorageAccount>({
+    connected: false,
+    displayName: null,
+    userId: null,
+    storageChannelId: null,
+  });
+  const [settings, setSettings] = useState<TeleDriveSettings>(DEFAULT_TELEDRIVE_SETTINGS);
+  const [onboardingState, setOnboardingState] = useState<OnboardingState>(
+    DEFAULT_ONBOARDING_STATE,
+  );
+  const [authPromptDismissed, setAuthPromptDismissed] = useState(false);
+  const [tourActive, setTourActive] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourUploadMenuDismissSignal, setTourUploadMenuDismissSignal] = useState(0);
+  const [tourUploadMenuOpenSignal, setTourUploadMenuOpenSignal] = useState(0);
+
+  const tourTargetsRef = useRef<Map<string, Set<TourMeasurableNode>>>(new Map());
+  const tourRefCallbacksRef = useRef<
+    Map<string, (ref: TourMeasurableNode | null) => void>
+  >(new Map());
+  const callbackLastNodeRef = useRef<Map<string, TourMeasurableNode>>(new Map());
+
+  const registerTourTarget = useCallback(
+    (id: string, ref: TourMeasurableNode | null) => {
+      let set = tourTargetsRef.current.get(id);
+      if (ref) {
+        if (!set) {
+          set = new Set();
+          tourTargetsRef.current.set(id, set);
+        }
+        const prevForCallback = callbackLastNodeRef.current.get(id);
+        if (prevForCallback && prevForCallback !== ref) {
+          set.delete(prevForCallback);
+        }
+        set.add(ref);
+        callbackLastNodeRef.current.set(id, ref);
+      } else {
+        const last = callbackLastNodeRef.current.get(id);
+        if (last && set) {
+          set.delete(last);
+          if (set.size === 0) {
+            tourTargetsRef.current.delete(id);
+          }
+        }
+        callbackLastNodeRef.current.delete(id);
+      }
+    },
+    [],
+  );
+
+  const getTourTargetRefCallback = useCallback(
+    (id: string) => {
+      let cb = tourRefCallbacksRef.current.get(id);
+      if (!cb) {
+        cb = (ref: TourMeasurableNode | null) => {
+          registerTourTarget(id, ref);
+        };
+        tourRefCallbacksRef.current.set(id, cb);
+      }
+      return cb;
+    },
+    [registerTourTarget],
+  );
+
+  const measureOnce = useCallback((view: TourMeasurableNode): Promise<TourRect | null> => {
+    if (typeof view.measureInWindow !== 'function') return Promise.resolve(null);
+    return new Promise((resolve) => {
+      view.measureInWindow!((x, y, width, height) => {
+        if (width > 0 && height > 0 && Number.isFinite(x) && Number.isFinite(y)) {
+          resolve({ x, y, width, height });
+        } else {
+          resolve(null);
+        }
+      });
+    });
+  }, []);
+
+  const measureTourTarget = useCallback(
+    async (
+      id: string,
+      options?: {
+        minDelayMs?: number;
+        viewport?: { width: number; height: number };
+      },
+    ): Promise<TourRect | null> => {
+      const minDelay = options?.minDelayMs ?? 120;
+      const vp = options?.viewport;
+      if (minDelay > 0) {
+        await new Promise((r) => setTimeout(r, minDelay));
+      }
+
+      const isOnScreen = (r: TourRect) => {
+        if (!vp) return true;
+        return (
+          r.x >= -4 &&
+          r.y >= -4 &&
+          r.x + r.width <= vp.width + 4 &&
+          r.y + r.height <= vp.height + 4
+        );
+      };
+
+      const pickLiveRect = async (): Promise<TourRect | null> => {
+        const candidates = Array.from(tourTargetsRef.current.get(id) ?? []);
+        // Prefer most recently mounted target
+        for (let i = candidates.length - 1; i >= 0; i--) {
+          const rect = await measureOnce(candidates[i]);
+          if (rect && isOnScreen(rect)) {
+            return rect;
+          }
+        }
+        return null;
+      };
+
+      let lastRect: TourRect | null = null;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const rect = await pickLiveRect();
+        if (rect) {
+          if (
+            lastRect &&
+            Math.abs(rect.x - lastRect.x) <= 1.5 &&
+            Math.abs(rect.y - lastRect.y) <= 1.5 &&
+            Math.abs(rect.width - lastRect.width) <= 1.5 &&
+            Math.abs(rect.height - lastRect.height) <= 1.5
+          ) {
+            return rect;
+          }
+          lastRect = rect;
+        }
+        await new Promise((r) => setTimeout(r, 45));
+      }
+      return lastRect;
+    },
+    [measureOnce],
+  );
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [
+        loadedFolders,
+        loadedFiles,
+        loadedSettings,
+        loadedAccount,
+        loadedOnboarding,
+      ] = await Promise.all([
+        VaultRepository.listFolders(),
+        VaultRepository.listFiles(),
+        SettingsRepository.load(),
+        TelegramClient.getAccountState(),
+        OnboardingRepository.load(),
+      ]);
+      setFolders(loadedFolders);
+      setFiles(loadedFiles);
+      setSettings(loadedSettings);
+      setAccount(loadedAccount);
+      setOnboardingState(loadedOnboarding);
+
+      if (
+        TelegramClient.isNativeAvailable() &&
+        loadedSettings.proxyEnabled &&
+        loadedSettings.proxyHost.trim() &&
+        loadedSettings.proxyPort
+      ) {
+        SettingsRepository.loadProxySecret()
+          .then((secret) =>
+            TelegramClient.configureProxy({
+              enabled: true,
+              proxyType: loadedSettings.proxyType,
+              host: loadedSettings.proxyHost,
+              port: loadedSettings.proxyPort,
+              secret,
+            }),
+          )
+          .catch(() => {});
+      }
+      if (
+        loadedOnboarding.onboardingCompleted &&
+        !loadedOnboarding.tourCompleted &&
+        !loadedOnboarding.tourSkipped
+      ) {
+        setTourActive(true);
+        setTourStep(0);
+      }
+    } catch {
+      // Fall back to existing state if an async source fails at startup
+    } finally {
+      setReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => refreshAll());
+  }, [refreshAll]);
+
+  useEffect(() => {
+    if (!ready || !settings.autoBackupEnabled) return;
+    let active = true;
+    const runScheduled = () => {
+      void import('@/backup/BackupEngine')
+        .then(({ BackupEngine }) =>
+          active ? BackupEngine.createScheduledAutoBackup() : null,
+        )
+        .catch(() => {});
+    };
+    runScheduled();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        runScheduled();
+      }
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [ready, settings.autoBackupEnabled]);
+
+  const completeOnboarding = useCallback(async () => {
+    const next = await OnboardingRepository.save({
+      ...onboardingState,
+      onboardingCompleted: true,
+    });
+    setOnboardingState(next);
+    if (!next.tourCompleted && !next.tourSkipped) {
+      setTourStep(0);
+      setTourActive(true);
+    }
+  }, [onboardingState]);
+
+  const skipOnboarding = useCallback(async () => {
+    const next = await OnboardingRepository.save({
+      ...onboardingState,
+      onboardingCompleted: true,
+    });
+    setOnboardingState(next);
+    if (!next.tourCompleted && !next.tourSkipped) {
+      setTourStep(0);
+      setTourActive(true);
+    }
+  }, [onboardingState]);
+
+  const dismissAuthPrompt = useCallback(() => {
+    setAuthPromptDismissed(true);
+  }, []);
+
+  const resetAuthPrompt = useCallback(() => {
+    setAuthPromptDismissed(false);
+  }, []);
+
+  const completeTour = useCallback(async () => {
+    setTourActive(false);
+    const next = await OnboardingRepository.save({
+      ...onboardingState,
+      onboardingCompleted: true,
+      tourCompleted: true,
+    });
+    setOnboardingState(next);
+  }, [onboardingState]);
+
+  const skipTour = useCallback(async () => {
+    setTourActive(false);
+    const next = await OnboardingRepository.save({
+      ...onboardingState,
+      onboardingCompleted: true,
+      tourSkipped: true,
+    });
+    setOnboardingState(next);
+  }, [onboardingState]);
+
+  const restartProductTour = useCallback(async () => {
+    const next = await OnboardingRepository.save({
+      onboardingCompleted: true,
+      tourCompleted: false,
+      tourSkipped: false,
+    });
+    setOnboardingState(next);
+    setTourStep(0);
+    setTourActive(true);
+  }, []);
+
+  const restartWelcomeOnboarding = useCallback(async () => {
+    const next = await OnboardingRepository.save({
+      onboardingCompleted: false,
+      tourCompleted: false,
+      tourSkipped: false,
+    });
+    setTourActive(false);
+    setTourStep(0);
+    setAuthPromptDismissed(false);
+    setOnboardingState(next);
+  }, []);
+
+  const createFolder = useCallback(
+    async (name: string, parentId: string | null = null) => {
+      await VaultRepository.createFolder(name, parentId);
+      setFolders(await VaultRepository.listFolders());
+    },
+    [],
+  );
+
+  const renameFolder = useCallback(async (id: string, name: string) => {
+    await VaultRepository.renameFolder(id, name);
+    setFolders(await VaultRepository.listFolders());
+  }, []);
+
+  const deleteFolder = useCallback(async (id: string) => {
+    await VaultRepository.deleteFolder(id);
+    const [nextFolders, nextFiles] = await Promise.all([
+      VaultRepository.listFolders(),
+      VaultRepository.listFiles(),
+    ]);
+    setFolders(nextFolders);
+    setFiles(nextFiles);
+  }, []);
+
+  const openFile = useCallback(async (id: string) => {
+    await VaultRepository.markFileOpened(id);
+    setFiles(await VaultRepository.listFiles());
+  }, []);
+
+  const renameFile = useCallback(async (id: string, name: string) => {
+    await VaultRepository.renameFile(id, name);
+    setFiles(await VaultRepository.listFiles());
+  }, []);
+
+  const moveFile = useCallback(async (id: string, targetFolderId: string | null) => {
+    await VaultRepository.moveFile(id, targetFolderId);
+    setFiles(await VaultRepository.listFiles());
+  }, []);
+
+  const moveFolder = useCallback(async (id: string, targetParentId: string | null) => {
+    await VaultRepository.moveFolder(id, targetParentId);
+    setFolders(await VaultRepository.listFolders());
+  }, []);
+
+  const deleteFile = useCallback(async (id: string) => {
+    await VaultRepository.deleteFile(id);
+    setFiles(await VaultRepository.listFiles());
+  }, []);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<TeleDriveSettings>) => {
+      const merged = { ...settings, ...patch };
+      const saved = await SettingsRepository.save(merged);
+      setSettings(saved);
+    },
+    [settings],
+  );
+
+  return (
+    <AppStateContext.Provider
+      value={{
+        ready,
+        folders,
+        files,
+        account,
+        settings,
+        onboardingState,
+        authPromptDismissed,
+        tourActive,
+        tourStep,
+        tourUploadMenuDismissSignal,
+        tourUploadMenuOpenSignal,
+        setTourStep,
+        setTourUploadMenuDismissSignal,
+        setTourUploadMenuOpenSignal,
+        registerTourTarget,
+        getTourTargetRefCallback,
+        measureTourTarget,
+        completeOnboarding,
+        skipOnboarding,
+        dismissAuthPrompt,
+        resetAuthPrompt,
+        completeTour,
+        skipTour,
+        restartProductTour,
+        restartWelcomeOnboarding,
+        refreshAll,
+        createFolder,
+        renameFolder,
+        deleteFolder,
+        openFile,
+        renameFile,
+        moveFile,
+        moveFolder,
+        deleteFile,
+        updateSettings,
+      }}
+    >
+      {children}
+    </AppStateContext.Provider>
+  );
+}
+
+export function useOptionalTeleDriveState(): AppStateContextValue | null {
+  return useContext(AppStateContext);
+}
+
+export function useTeleDriveState(): AppStateContextValue {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) {
+    throw new Error('useTeleDriveState must be used inside AppStateProvider');
+  }
+  return ctx;
+}

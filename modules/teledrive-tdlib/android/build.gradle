@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.teledrivetdlib'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.teledrivetdlib"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    ndk {
+      abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+    }
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.16.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+  // Official TDLib Android JNI/Java bindings (`libtdjson.so` + `org.drinkless.tdlib`)
+  // must be placed in libs/ or jniLibs/ built from https://github.com/tdlib/td
+  compileOnly fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
+}

@@ -1,0 +1,9 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": [
+      "expo.modules.teledrivecrypto.TeleDriveCryptoModule",
+      "expo.modules.teledrivecrypto.TeleDriveUpdaterModule"
+    ]
+  }
+}
