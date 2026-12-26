@@ -1,3 +1,4 @@
+import { Directory, File, Paths } from 'expo-file-system';
 import React, {
   createContext,
   useCallback,
@@ -8,6 +9,7 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 
+import { TeleDriveError } from '@/core/errors';
 import {
   DEFAULT_ONBOARDING_STATE,
   OnboardingRepository,
@@ -74,6 +76,8 @@ interface AppStateContextValue {
   renameFolder: (id: string, name: string) => Promise<void>;
   deleteFolder: (id: string) => Promise<void>;
   openFile: (id: string) => Promise<void>;
+  downloadFile: (id: string) => Promise<string>;
+  shareFile: (id: string) => Promise<void>;
   renameFile: (id: string, name: string) => Promise<void>;
   moveFile: (id: string, targetFolderId: string | null) => Promise<void>;
   moveFolder: (id: string, targetParentId: string | null) => Promise<void>;
@@ -391,7 +395,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteFolder = useCallback(async (id: string) => {
-    await VaultRepository.deleteFolder(id);
+    const deletedFiles = await VaultRepository.deleteFolder(id);
+    if (TelegramClient.isNativeAvailable()) {
+      for (const file of deletedFiles) {
+        if (file.telegramChatId && file.telegramMessageId) {
+          await TelegramClient.deleteChannelMessage(
+            file.telegramChatId,
+            file.telegramMessageId,
+          ).catch(() => false);
+        }
+      }
+    }
     const [nextFolders, nextFiles] = await Promise.all([
       VaultRepository.listFolders(),
       VaultRepository.listFiles(),
@@ -400,10 +414,124 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setFiles(nextFiles);
   }, []);
 
-  const openFile = useCallback(async (id: string) => {
-    await VaultRepository.markFileOpened(id);
-    setFiles(await VaultRepository.listFiles());
+  const downloadToLocalCache = useCallback(async (file: StoredFile): Promise<string> => {
+    if (!file.telegramFileId) {
+      throw new TeleDriveError('STORAGE_ERROR', 'Missing Telegram file reference.');
+    }
+    if (!file.ivBase64) {
+      throw new TeleDriveError(
+        'DECRYPTION_AUTH_FAILED',
+        'Missing encryption IV for this file. Please re-upload it to enable downloads.',
+      );
+    }
+    const fullName = file.extension ? `${file.name}.${file.extension}` : file.name;
+    const safeName = fullName.replace(/[\\/:*?"<>|]/g, '_');
+    const previewDir = new Directory(Paths.cache, 'teledrive_downloads');
+    if (!previewDir.exists) {
+      previewDir.create({ intermediates: true, idempotent: true });
+    }
+    const encryptedTemp = new File(
+      Paths.cache,
+      `td_dl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.tdenc`,
+    );
+    const decryptedDest = new File(previewDir, `${file.id}_${safeName}`);
+    try {
+      const { EncryptedTransferPipeline } = await import(
+        '@/storage/EncryptedTransferPipeline'
+      );
+      return await EncryptedTransferPipeline.downloadFile(
+        file,
+        encryptedTemp.uri,
+        decryptedDest.uri,
+        file.ivBase64,
+      );
+    } finally {
+      try {
+        if (encryptedTemp.exists) encryptedTemp.delete();
+      } catch {}
+    }
   }, []);
+
+  const downloadFile = useCallback(
+    async (id: string): Promise<string> => {
+      if (!account.connected) {
+        throw new TeleDriveError(
+          'TDLIB_NOT_CONNECTED',
+          'Sign in to Telegram to download files.',
+        );
+      }
+      const target =
+        (await VaultRepository.getFileById(id)) ?? files.find((f) => f.id === id) ?? null;
+      if (!target) {
+        throw new TeleDriveError('STORAGE_ERROR', 'File record not found.');
+      }
+      const decryptedPath = await downloadToLocalCache(target);
+      const fullName = target.extension ? `${target.name}.${target.extension}` : target.name;
+      const savedLocation = await TelegramClient.saveFileToDownloads(
+        decryptedPath,
+        fullName,
+      );
+      setFiles(await VaultRepository.listFiles());
+      return savedLocation;
+    },
+    [account.connected, downloadToLocalCache, files],
+  );
+
+  const openFile = useCallback(
+    async (id: string) => {
+      await VaultRepository.markFileOpened(id);
+      const target =
+        (await VaultRepository.getFileById(id)) ?? files.find((f) => f.id === id) ?? null;
+      setFiles(await VaultRepository.listFiles());
+
+      if (
+        !target ||
+        !account.connected ||
+        !TelegramClient.isNativeAvailable() ||
+        !target.telegramFileId ||
+        !target.ivBase64
+      ) {
+        return;
+      }
+
+      const fullName = target.extension ? `${target.name}.${target.extension}` : target.name;
+      const safeName = fullName.replace(/[\\/:*?"<>|]/g, '_');
+      const previewDir = new Directory(Paths.cache, 'teledrive_downloads');
+      const cachedFile = new File(previewDir, `${target.id}_${safeName}`);
+      const localPath = cachedFile.exists
+        ? cachedFile.uri
+        : await downloadToLocalCache(target);
+      await TelegramClient.openLocalFile(localPath);
+      setFiles(await VaultRepository.listFiles());
+    },
+    [account.connected, downloadToLocalCache, files],
+  );
+
+  const shareFile = useCallback(
+    async (id: string) => {
+      if (!account.connected) {
+        throw new TeleDriveError(
+          'TDLIB_NOT_CONNECTED',
+          'Sign in to Telegram to share files.',
+        );
+      }
+      const target =
+        (await VaultRepository.getFileById(id)) ?? files.find((f) => f.id === id) ?? null;
+      if (!target) {
+        throw new TeleDriveError('STORAGE_ERROR', 'File record not found.');
+      }
+      const fullName = target.extension ? `${target.name}.${target.extension}` : target.name;
+      const safeName = fullName.replace(/[\\/:*?"<>|]/g, '_');
+      const previewDir = new Directory(Paths.cache, 'teledrive_downloads');
+      const cachedFile = new File(previewDir, `${target.id}_${safeName}`);
+      const localPath = cachedFile.exists
+        ? cachedFile.uri
+        : await downloadToLocalCache(target);
+      await TelegramClient.shareLocalFile(localPath);
+      setFiles(await VaultRepository.listFiles());
+    },
+    [account.connected, downloadToLocalCache, files],
+  );
 
   const renameFile = useCallback(async (id: string, name: string) => {
     await VaultRepository.renameFile(id, name);
@@ -420,10 +548,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setFolders(await VaultRepository.listFolders());
   }, []);
 
-  const deleteFile = useCallback(async (id: string) => {
-    await VaultRepository.deleteFile(id);
-    setFiles(await VaultRepository.listFiles());
-  }, []);
+  const deleteFile = useCallback(
+    async (id: string) => {
+      const target =
+        (await VaultRepository.getFileById(id)) ?? files.find((f) => f.id === id) ?? null;
+      await VaultRepository.deleteFile(id);
+      if (
+        target?.telegramChatId &&
+        target.telegramMessageId &&
+        TelegramClient.isNativeAvailable()
+      ) {
+        await TelegramClient.deleteChannelMessage(
+          target.telegramChatId,
+          target.telegramMessageId,
+        ).catch(() => false);
+      }
+      setFiles(await VaultRepository.listFiles());
+    },
+    [files],
+  );
 
   const updateSettings = useCallback(
     async (patch: Partial<TeleDriveSettings>) => {
@@ -467,6 +610,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         renameFolder,
         deleteFolder,
         openFile,
+        downloadFile,
+        shareFile,
         renameFile,
         moveFile,
         moveFolder,

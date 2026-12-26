@@ -1,13 +1,16 @@
+import { router } from 'expo-router';
 import {
+  ArrowDownToLine,
   ArrowUpDown,
   FolderInput,
   FolderOpen,
   Info,
   Pencil,
+  Share2,
   Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useTeleDriveState } from '@/core/AppStateProvider';
 import { formatFileSize, formatShortDate } from '@/core/format';
@@ -47,7 +50,7 @@ import {
  */
 export default function TeleDriveRecentScreen() {
   const theme = useTeleDriveTheme();
-  const { t } = useAppI18n();
+  const { isArabic, t } = useAppI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<HomeCategory>('all');
   const [sortOption, setSortOption] = useState<RecentSortOption>('newest');
@@ -56,7 +59,46 @@ export default function TeleDriveRecentScreen() {
   const [actionTarget, setActionTarget] = useState<FileActionTarget | null>(null);
   const [actionMode, setActionMode] = useState<FileActionMode>(null);
 
-  const { files: storedFiles, openFile, deleteFile } = useTeleDriveState();
+  const {
+    account,
+    settings,
+    files: storedFiles,
+    openFile,
+    downloadFile,
+    shareFile,
+    deleteFile,
+  } = useTeleDriveState();
+
+  const handleDownloadFile = async (fileItem: RecentFileItem) => {
+    if (!account.connected) {
+      Alert.alert(
+        t.files.downloadUnavailableTitle,
+        t.files.downloadUnavailableBody,
+        [
+          { text: t.actions.cancel, style: 'cancel' },
+          { text: t.uploadMenu.signIn, onPress: () => router.push('/auth') },
+        ],
+      );
+      return;
+    }
+    const fullName = fileItem.extension
+      ? `${fileItem.name}.${fileItem.extension}`
+      : fileItem.name;
+    try {
+      await downloadFile(fileItem.id);
+      if (settings.downloadNotifications) {
+        Alert.alert(
+          t.files.downloadCompleteTitle,
+          t.files.downloadCompleteBody(fullName),
+        );
+      }
+    } catch (error) {
+      Alert.alert(
+        t.files.downloadFailedTitle,
+        error instanceof Error ? error.message : t.files.downloadFailedTitle,
+      );
+    }
+  };
 
   const recentFiles: RecentFileItem[] = useMemo(
     () =>
@@ -226,8 +268,55 @@ export default function TeleDriveRecentScreen() {
                   />
                 ),
                 onPress: () => {
-                  openFile(selectedFile.id);
+                  const fileItem = selectedFile;
                   setSelectedFile(null);
+                  void openFile(fileItem.id).catch((error) => {
+                    Alert.alert(
+                      t.files.downloadFailedTitle,
+                      error instanceof Error
+                        ? error.message
+                        : t.files.downloadFailedTitle,
+                    );
+                  });
+                },
+              },
+              {
+                key: 'download',
+                label: t.actions.download,
+                icon: (
+                  <ArrowDownToLine
+                    size={16}
+                    color={theme.accent}
+                    strokeWidth={TeleDriveIcons.strokeWidth}
+                  />
+                ),
+                onPress: () => {
+                  const fileItem = selectedFile;
+                  setSelectedFile(null);
+                  void handleDownloadFile(fileItem);
+                },
+              },
+              {
+                key: 'share',
+                label: isArabic ? 'مشاركة' : 'Share',
+                icon: (
+                  <Share2
+                    size={16}
+                    color={theme.accentSecondary}
+                    strokeWidth={TeleDriveIcons.strokeWidth}
+                  />
+                ),
+                onPress: () => {
+                  const fileItem = selectedFile;
+                  setSelectedFile(null);
+                  void shareFile(fileItem.id).catch((error) => {
+                    Alert.alert(
+                      t.files.downloadFailedTitle,
+                      error instanceof Error
+                        ? error.message
+                        : t.files.downloadFailedTitle,
+                    );
+                  });
                 },
               },
               {

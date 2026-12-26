@@ -292,19 +292,6 @@ export default function StorageChannelSettingsScreen() {
                 disabled={busy}
                 onPress={handleChangePhoto}
               />
-              <SettingsDivider insetWithIcon />
-              <SettingsRow
-                icon={
-                  <ShieldCheck
-                    size={20}
-                    color={theme.accent}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                }
-                label={t.settings.verifyChannel}
-                disabled={busy}
-                onPress={handleInitializeOrVerify}
-              />
             </>
           ) : (
             <SettingsNavigationRow

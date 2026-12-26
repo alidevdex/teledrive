@@ -34,6 +34,8 @@ class TeleDriveCryptoModule : Module() {
   companion object {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val MASTER_KEY_ALIAS = "teledrive_master_aes_key_v1"
+    private const val VAULT_KEY_ALIAS = "teledrive_vault_key_v1"
+    private const val VAULT_KEY_FILENAME = "teledrive_vault_key_v1.bin"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_IV_LENGTH_BYTES = 12
     private const val GCM_TAG_LENGTH_BITS = 128
@@ -69,13 +71,11 @@ class TeleDriveCryptoModule : Module() {
       val outputFile = resolveSafeFile(outputPath)
       require(inputFile.exists() && inputFile.isFile) { "Plaintext file missing" }
 
-      val secretKey = getOrCreateMasterKey()
-      // Let AndroidKeyStore generate a guaranteed unique 12-byte IV when randomized encryption is required
+      val secretKey = getOrCreateVaultKey()
+      val iv = ByteArray(GCM_IV_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
       val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
-        init(Cipher.ENCRYPT_MODE, secretKey)
+        init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
       }
-      val iv = cipher.iv
-      check(iv != null && iv.size == GCM_IV_LENGTH_BYTES) { "Invalid generated AES-GCM IV" }
 
       val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
       try {
@@ -102,7 +102,7 @@ class TeleDriveCryptoModule : Module() {
       mapOf(
         "algorithm" to "AES-256-GCM",
         "ivBase64" to Base64.encodeToString(iv, Base64.NO_WRAP),
-        "keyAlias" to MASTER_KEY_ALIAS,
+        "keyAlias" to VAULT_KEY_ALIAS,
         "encryptedBytes" to outputFile.length()
       )
     }
@@ -115,36 +115,66 @@ class TeleDriveCryptoModule : Module() {
       val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
       require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid AES-GCM IV length" }
 
-      // Never silently create a new key during decryption
-      val secretKey = getExistingMasterKey()
-        ?: throw IllegalStateException("Master encryption key missing from Android Keystore")
-
-      val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
-        init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+      // Try portable Vault Key first, then fall back to legacy AndroidKeyStore master key
+      val candidateKeys = buildList<SecretKey> {
+        getExistingVaultKey()?.let { add(it) }
+        getExistingMasterKey()?.let { add(it) }
+      }
+      if (candidateKeys.isEmpty()) {
+        throw IllegalStateException("Encryption key missing from Android Keystore")
       }
 
-      val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
-      try {
-        outputFile.parentFile?.mkdirs()
-        FileInputStream(inputFile).use { fis ->
-          CipherInputStream(fis, cipher).use { cis ->
-            FileOutputStream(tempOut).use { fos ->
-              val buffer = ByteArray(BUFFER_SIZE)
-              var read = cis.read(buffer)
-              while (read != -1) {
-                fos.write(buffer, 0, read)
-                read = cis.read(buffer)
+      var lastError: Throwable? = null
+      for (candidate in candidateKeys) {
+        val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
+        try {
+          val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, candidate, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+          }
+          outputFile.parentFile?.mkdirs()
+          FileInputStream(inputFile).use { fis ->
+            CipherInputStream(fis, cipher).use { cis ->
+              FileOutputStream(tempOut).use { fos ->
+                val buffer = ByteArray(BUFFER_SIZE)
+                var read = cis.read(buffer)
+                while (read != -1) {
+                  fos.write(buffer, 0, read)
+                  read = cis.read(buffer)
+                }
               }
             }
           }
+          if (outputFile.exists()) outputFile.delete()
+          check(tempOut.renameTo(outputFile)) { "Failed to commit authenticated plaintext" }
+          return@AsyncFunction outputFile.absolutePath
+        } catch (t: Throwable) {
+          tempOut.delete()
+          lastError = t
         }
-        if (outputFile.exists()) outputFile.delete()
-        check(tempOut.renameTo(outputFile)) { "Failed to commit authenticated plaintext" }
-      } catch (t: Throwable) {
-        tempOut.delete()
-        throw t
       }
-      outputFile.absolutePath
+      throw (lastError ?: IllegalStateException("Decryption or authentication tag verification failed."))
+    }
+
+    AsyncFunction("exportVaultKeyBase64") {
+      val key = getOrCreateVaultKey()
+      val encoded = key.encoded
+        ?: throw IllegalStateException("Vault key bytes unavailable for export")
+      try {
+        Base64.encodeToString(encoded, Base64.NO_WRAP)
+      } finally {
+        Arrays.fill(encoded, 0)
+      }
+    }
+
+    AsyncFunction("importVaultKeyBase64") { keyBase64: String ->
+      val raw = Base64.decode(keyBase64.trim(), Base64.NO_WRAP)
+      require(raw.size == 32) { "Invalid AES-256 Vault Key length" }
+      try {
+        saveVaultKeyBytes(raw)
+        true
+      } finally {
+        Arrays.fill(raw, 0)
+      }
     }
 
     AsyncFunction("generateRecoveryKey") {
@@ -378,6 +408,70 @@ class TeleDriveCryptoModule : Module() {
       .build()
     keyGen.init(spec)
     return keyGen.generateKey()
+  }
+
+  private fun getVaultKeyFile(): File {
+    val ctx = appContext.reactContext
+      ?: throw IllegalStateException("React context unavailable for Vault Key storage")
+    return File(ctx.filesDir, VAULT_KEY_FILENAME)
+  }
+
+  private fun getExistingVaultKey(): SecretKey? {
+    val file = try {
+      getVaultKeyFile()
+    } catch (_: Throwable) {
+      return null
+    }
+    if (!file.exists() || !file.isFile) return null
+    val masterKey = getExistingMasterKey() ?: return null
+    val payload = file.readBytes()
+    if (payload.size <= GCM_IV_LENGTH_BYTES + 16) return null
+    val iv = payload.copyOfRange(0, GCM_IV_LENGTH_BYTES)
+    val cipherBytes = payload.copyOfRange(GCM_IV_LENGTH_BYTES, payload.size)
+    return try {
+      val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+        init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+      }
+      val rawKey = cipher.doFinal(cipherBytes)
+      try {
+        SecretKeySpec(rawKey, "AES")
+      } finally {
+        Arrays.fill(rawKey, 0)
+      }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun saveVaultKeyBytes(rawKey: ByteArray) {
+    require(rawKey.size == 32) { "Vault Key must be 256 bits" }
+    val masterKey = getOrCreateMasterKey()
+    val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+      init(Cipher.ENCRYPT_MODE, masterKey)
+    }
+    val iv = cipher.iv
+    check(iv != null && iv.size == GCM_IV_LENGTH_BYTES) { "Invalid Keystore IV" }
+    val wrapped = cipher.doFinal(rawKey)
+
+    val outFile = getVaultKeyFile()
+    val tmp = File(outFile.parentFile, "${outFile.name}.tmp")
+    FileOutputStream(tmp).use { fos ->
+      fos.write(iv)
+      fos.write(wrapped)
+    }
+    if (outFile.exists()) outFile.delete()
+    check(tmp.renameTo(outFile)) { "Failed to persist wrapped Vault Key" }
+  }
+
+  private fun getOrCreateVaultKey(): SecretKey {
+    getExistingVaultKey()?.let { return it }
+    val rawKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    return try {
+      saveVaultKeyBytes(rawKey)
+      SecretKeySpec(rawKey, "AES")
+    } finally {
+      Arrays.fill(rawKey, 0)
+    }
   }
 
   private fun generateRecoveryKeyString(): String {

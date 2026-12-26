@@ -48,6 +48,7 @@ export interface BackupManifest {
   formatVersion: number;
   backupId: string;
   createdAt: number;
+  vaultKeyBase64?: string | null;
   folders: StorageFolder[];
   files: StoredFile[];
 }

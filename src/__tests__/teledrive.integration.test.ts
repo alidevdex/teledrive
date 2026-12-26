@@ -27,6 +27,9 @@ jest.mock('expo-sqlite', () => ({
         }
         return null;
       }
+      if (sql.includes('FROM files WHERE id')) {
+        return mockTables.files.get(params[0]) ?? null;
+      }
       return null;
     }),
     getAllAsync: jest.fn(async (sql: string) => {
@@ -71,10 +74,11 @@ jest.mock('expo-sqlite', () => ({
           telegram_chat_id: params[7],
           telegram_message_id: params[8],
           telegram_file_id: params[9],
-          is_encrypted: params[10],
-          created_at: params[11],
-          modified_at: params[12],
-          last_opened_at: params[13],
+          iv_base64: params[10],
+          is_encrypted: params[11],
+          created_at: params[12],
+          modified_at: params[13],
+          last_opened_at: params[14],
         });
       } else if (sql.includes('UPDATE files SET last_opened_at')) {
         const row = mockTables.files.get(params[1]);
@@ -136,18 +140,41 @@ describe('TeleDrive Core Integration Suite', () => {
     ).rejects.toThrow('Proxy port must be between 1 and 65535.');
   });
 
-  test('creates, renames, and deletes folders in VaultRepository', async () => {
-    const created = await VaultRepository.createFolder('Documents', null);
-    expect(created).not.toBeNull();
-    expect(created?.name).toBe('Documents');
+  test('creates, renames, and recursively deletes folders and nested files in VaultRepository', async () => {
+    const parent = await VaultRepository.createFolder('Documents', null);
+    expect(parent).not.toBeNull();
+    expect(parent?.name).toBe('Documents');
 
-    await VaultRepository.renameFolder(created!.id, 'Work Docs');
-    const folders = await VaultRepository.listFolders();
-    expect(folders).toHaveLength(1);
-    expect(folders[0].name).toBe('Work Docs');
+    await VaultRepository.renameFolder(parent!.id, 'Work Docs');
+    const child = await VaultRepository.createFolder('Reports', parent!.id);
+    expect(child).not.toBeNull();
 
-    await VaultRepository.deleteFolder(created!.id);
+    const now = Date.now();
+    await VaultRepository.insertUploadedFile({
+      id: 'nested_file_1',
+      folderId: child!.id,
+      name: 'summary',
+      extension: 'pdf',
+      category: 'documents',
+      sizeBytes: 1024,
+      sha256: 'nestedsha256',
+      telegramChatId: '-100123',
+      telegramMessageId: 99,
+      telegramFileId: 'tg_99',
+      ivBase64: 'YWJjZGVmZ2hpamts',
+      isEncrypted: true,
+      createdAt: now,
+      modifiedAt: now,
+      lastOpenedAt: null,
+    });
+
+    const fetched = await VaultRepository.getFileById('nested_file_1');
+    expect(fetched?.ivBase64).toBe('YWJjZGVmZ2hpamts');
+
+    const deletedFiles = await VaultRepository.deleteFolder(parent!.id);
+    expect(deletedFiles.map((f) => f.id)).toEqual(['nested_file_1']);
     expect(await VaultRepository.listFolders()).toHaveLength(0);
+    expect(await VaultRepository.listFiles()).toHaveLength(0);
   });
 
   test('detects encrypted SHA-256 duplicates and tracks Recent opened timestamp', async () => {

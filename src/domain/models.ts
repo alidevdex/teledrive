@@ -11,6 +11,7 @@ export interface StoredFile {
   telegramChatId: string | null;
   telegramMessageId: number | null;
   telegramFileId: string | null;
+  ivBase64?: string | null;
   isEncrypted: boolean;
   createdAt: number;
   modifiedAt: number;

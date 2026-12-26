@@ -1,8 +1,10 @@
-import { Bell, RefreshCw, Smartphone, Wifi } from 'lucide-react-native';
+import { Directory, File, Paths } from 'expo-file-system';
+import { Bell, HardDrive, RefreshCw, Smartphone, Wifi } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Linking } from 'react-native';
 
 import { useTeleDriveState } from '@/core/AppStateProvider';
+import { formatFileSize } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
 import { TeleDriveSettings } from '@/domain/models';
 import {
@@ -10,11 +12,28 @@ import {
   SettingsBanner,
   SettingsDivider,
   SettingsGroup,
+  SettingsRow,
   SettingsSubmenuLayout,
   SettingsSwitchRow,
 } from '@/features/profile/components/SettingsPrimitives';
 import { TransferNotificationManager } from '@/storage/TransferNotificationManager';
 import { TeleDriveIcons, useTeleDriveTheme } from '@/ui/tokens';
+
+function computeCacheBytes(): number {
+  try {
+    const dir = new Directory(Paths.cache, 'teledrive_downloads');
+    if (!dir.exists) return 0;
+    let total = 0;
+    for (const entry of dir.list()) {
+      if (entry instanceof File) {
+        total += entry.size ?? 0;
+      }
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Combined BitChord-aligned Upload & Download Settings screen.
@@ -25,9 +44,26 @@ import { TeleDriveIcons, useTeleDriveTheme } from '@/ui/tokens';
 export default function UploadDownloadSettingsScreen() {
   const theme = useTeleDriveTheme();
   const { settings, updateSettings } = useTeleDriveState();
-  const { t } = useAppI18n();
+  const { isArabic, t } = useAppI18n();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [cacheBytes, setCacheBytes] = useState<number>(() => computeCacheBytes());
+  const [cacheClearedNotice, setCacheClearedNotice] = useState(false);
+
+  const handleClearCache = () => {
+    try {
+      const dir = new Directory(Paths.cache, 'teledrive_downloads');
+      if (dir.exists) {
+        dir.delete();
+      }
+      setCacheBytes(0);
+      setCacheClearedNotice(true);
+    } catch {
+      setErrorMessage(
+        isArabic ? 'تعذر مسح ذاكرة التخزين المؤقت.' : 'Could not clear local cache.',
+      );
+    }
+  };
 
   const toggleSetting = async (
     key: keyof TeleDriveSettings,
@@ -169,6 +205,38 @@ export default function UploadDownloadSettingsScreen() {
           ))}
         </SettingsGroup>
       ))}
+
+      {cacheClearedNotice ? (
+        <SettingsBanner
+          message={
+            isArabic
+              ? 'تم مسح ذاكرة التخزين المؤقت للملفات.'
+              : 'Local decrypted file cache cleared.'
+          }
+          tone="success"
+        />
+      ) : null}
+
+      <SettingsGroup title={isArabic ? 'التخزين المؤقت' : 'Local Cache'}>
+        <SettingsRow
+          icon={
+            <HardDrive
+              size={20}
+              color={theme.accent}
+              strokeWidth={TeleDriveIcons.strokeWidth}
+            />
+          }
+          label={isArabic ? 'الملفات المؤقتة' : 'Cached files'}
+          value={formatFileSize(cacheBytes)}
+        />
+        <SettingsDivider insetWithIcon />
+        <SettingsActionButton
+          label={isArabic ? 'مسح ذاكرة التخزين المؤقت' : 'Clear local cache'}
+          variant="secondary"
+          disabled={cacheBytes === 0}
+          onPress={handleClearCache}
+        />
+      </SettingsGroup>
     </SettingsSubmenuLayout>
   );
 }

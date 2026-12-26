@@ -2,11 +2,18 @@ package expo.modules.teledrivetdlib
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
@@ -374,7 +381,7 @@ class TeleDriveTdlibModule : Module() {
     }
 
     AsyncFunction("sendEncryptedFile") { chatId: String, encryptedFilePath: String, caption: String ->
-      val artifact = File(encryptedFilePath.removePrefix("file://").trim())
+      val artifact = File(Uri.decode(encryptedFilePath.removePrefix("file://").trim()))
       require(artifact.exists() && artifact.isFile) { "Encrypted artifact does not exist" }
       require(chatId.isNotBlank()) { "Storage channel ID required" }
       val targetChatId = chatId.toLongOrNull()
@@ -616,6 +623,120 @@ class TeleDriveTdlibModule : Module() {
         TeleDriveTransferForegroundService.stop(ctx)
         true
       }
+    }
+
+    AsyncFunction("saveFileToDownloads") { sourcePath: String, fileName: String, mimeType: String ->
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      val cleanPath = Uri.decode(sourcePath.removePrefix("file://").trim())
+      val srcFile = File(cleanPath)
+      require(srcFile.exists() && srcFile.isFile) { "Decrypted source file does not exist" }
+
+      val safeName = fileName.trim().ifBlank { srcFile.name }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+      val ext = safeName.substringAfterLast('.', "").lowercase(Locale.US)
+      val resolvedMime = mimeType.trim().ifBlank {
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val values = ContentValues().apply {
+          put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+          put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
+          put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/TeleDrive")
+          put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+          ?: throw IllegalStateException("Could not create entry in Downloads")
+        try {
+          resolver.openOutputStream(uri)?.use { out ->
+            FileInputStream(srcFile).use { input ->
+              input.copyTo(out, 64 * 1024)
+            }
+          } ?: throw IllegalStateException("Could not open Downloads output stream")
+          values.clear()
+          values.put(MediaStore.Downloads.IS_PENDING, 0)
+          resolver.update(uri, values, null, null)
+          uri.toString()
+        } catch (t: Throwable) {
+          resolver.delete(uri, null, null)
+          throw t
+        }
+      } else {
+        @Suppress("DEPRECATION")
+        val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val targetDir = File(baseDir, "TeleDrive").apply { mkdirs() }
+        var dest = File(targetDir, safeName)
+        var suffix = 1
+        while (dest.exists()) {
+          val stem = safeName.substringBeforeLast('.', safeName)
+          val dotExt = if (safeName.contains('.')) ".${safeName.substringAfterLast('.')}" else ""
+          dest = File(targetDir, "${stem}_$suffix$dotExt")
+          suffix += 1
+        }
+        FileInputStream(srcFile).use { input ->
+          FileOutputStream(dest).use { out ->
+            input.copyTo(out, 64 * 1024)
+          }
+        }
+        dest.absolutePath
+      }
+    }
+
+    AsyncFunction("openLocalFile") { filePath: String, mimeType: String ->
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      val cleanPath = Uri.decode(filePath.removePrefix("file://").trim())
+      val file = File(cleanPath)
+      require(file.exists() && file.isFile) { "File does not exist" }
+
+      val ext = file.name.substringAfterLast('.', "").lowercase(Locale.US)
+      val resolvedMime = mimeType.trim().ifBlank {
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+      }
+      val contentUri = FileProvider.getUriForFile(
+        ctx,
+        "${ctx.packageName}.FileSystemFileProvider",
+        file
+      )
+      val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(contentUri, resolvedMime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      val chooser = Intent.createChooser(viewIntent, file.name).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      ctx.startActivity(chooser)
+      true
+    }
+
+    AsyncFunction("shareLocalFile") { filePath: String, mimeType: String ->
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      val cleanPath = Uri.decode(filePath.removePrefix("file://").trim())
+      val file = File(cleanPath)
+      require(file.exists() && file.isFile) { "File does not exist" }
+
+      val ext = file.name.substringAfterLast('.', "").lowercase(Locale.US)
+      val resolvedMime = mimeType.trim().ifBlank {
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+      }
+      val contentUri = FileProvider.getUriForFile(
+        ctx,
+        "${ctx.packageName}.FileSystemFileProvider",
+        file
+      )
+      val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = resolvedMime
+        putExtra(Intent.EXTRA_STREAM, contentUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      val chooser = Intent.createChooser(shareIntent, file.name).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      ctx.startActivity(chooser)
+      true
     }
 
     AsyncFunction("configureProxy") { enabled: Boolean, proxyType: String, host: String, port: Int, secret: String ->

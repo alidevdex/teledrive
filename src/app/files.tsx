@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import {
   ArrowDownToLine,
   ArrowUpDown,
@@ -7,6 +8,7 @@ import {
   LayoutGrid,
   List,
   Pencil,
+  Share2,
   Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
@@ -54,7 +56,7 @@ import {
  */
 export default function TeleDriveFilesScreen() {
   const theme = useTeleDriveTheme();
-  const { rtl, t } = useAppI18n();
+  const { isArabic, rtl, t } = useAppI18n();
   const [viewMode, setViewMode] = useState<FilesViewMode>('list');
   const [sortField, setSortField] = useState<FilesSortField>('name');
   const [sortDirection, setSortDirection] = useState<FilesSortDirection>('asc');
@@ -70,12 +72,84 @@ export default function TeleDriveFilesScreen() {
   const [actionMode, setActionMode] = useState<FileActionMode>(null);
 
   const {
+    account,
+    settings,
     folders: storedFolders,
     files: storedFiles,
     openFile,
+    downloadFile,
+    shareFile,
     deleteFile,
     deleteFolder,
   } = useTeleDriveState();
+
+  const promptSignInForDownload = () => {
+    Alert.alert(
+      t.files.downloadUnavailableTitle,
+      t.files.downloadUnavailableBody,
+      [
+        { text: t.actions.cancel, style: 'cancel' },
+        { text: t.uploadMenu.signIn, onPress: () => router.push('/auth') },
+      ],
+    );
+  };
+
+  const handleDownloadFile = async (fileItem: FilesFileNode) => {
+    if (!account.connected) {
+      promptSignInForDownload();
+      return;
+    }
+    const fullName = fileItem.extension
+      ? `${fileItem.name}.${fileItem.extension}`
+      : fileItem.name;
+    try {
+      await downloadFile(fileItem.id);
+      if (settings.downloadNotifications) {
+        Alert.alert(
+          t.files.downloadCompleteTitle,
+          t.files.downloadCompleteBody(fullName),
+        );
+      }
+    } catch (error) {
+      Alert.alert(
+        t.files.downloadFailedTitle,
+        error instanceof Error ? error.message : t.files.downloadFailedTitle,
+      );
+    }
+  };
+
+  const handleBulkDownload = async () => {
+    if (!account.connected) {
+      promptSignInForDownload();
+      setSelectedIds([]);
+      return;
+    }
+    const fileIds = selectedIds.filter((id) =>
+      storedFiles.some((f) => f.id === id),
+    );
+    setSelectedIds([]);
+    if (fileIds.length === 0) return;
+
+    let downloadedCount = 0;
+    let lastError: string | null = null;
+    for (const id of fileIds) {
+      try {
+        await downloadFile(id);
+        downloadedCount += 1;
+      } catch (error) {
+        lastError =
+          error instanceof Error ? error.message : t.files.downloadFailedTitle;
+      }
+    }
+    if (downloadedCount > 0 && settings.downloadNotifications) {
+      Alert.alert(
+        t.files.downloadCompleteTitle,
+        t.files.downloadCount(downloadedCount),
+      );
+    } else if (lastError) {
+      Alert.alert(t.files.downloadFailedTitle, lastError);
+    }
+  };
 
   const handleBulkDelete = async () => {
     const folderIds = new Set(storedFolders.map((f) => f.id));
@@ -311,11 +385,7 @@ export default function TeleDriveFilesScreen() {
                 />
               ),
               onPress: () => {
-                Alert.alert(
-                  t.files.downloadUnavailableTitle,
-                  t.files.downloadUnavailableBody,
-                );
-                setSelectedIds([]);
+                void handleBulkDownload();
               },
             },
             {
@@ -379,12 +449,20 @@ export default function TeleDriveFilesScreen() {
                   />
                 ),
                 onPress: () => {
-                  if (contextTarget.kind === 'folder') {
-                    setFolderTrailIds((prev) => [...prev, contextTarget.item.id]);
-                  } else {
-                    openFile(contextTarget.item.id);
-                  }
+                  const target = contextTarget;
                   setContextTarget(null);
+                  if (target.kind === 'folder') {
+                    setFolderTrailIds((prev) => [...prev, target.item.id]);
+                  } else {
+                    void openFile(target.item.id).catch((error) => {
+                      Alert.alert(
+                        t.files.downloadFailedTitle,
+                        error instanceof Error
+                          ? error.message
+                          : t.files.downloadFailedTitle,
+                      );
+                    });
+                  }
                 },
               },
               ...(contextTarget.kind === 'file'
@@ -400,11 +478,32 @@ export default function TeleDriveFilesScreen() {
                         />
                       ),
                       onPress: () => {
+                        const fileItem = contextTarget.item;
                         setContextTarget(null);
-                        Alert.alert(
-                          t.files.downloadUnavailableTitle,
-                          t.files.downloadUnavailableBody,
-                        );
+                        void handleDownloadFile(fileItem);
+                      },
+                    },
+                    {
+                      key: 'share',
+                      label: isArabic ? 'مشاركة' : 'Share',
+                      icon: (
+                        <Share2
+                          size={16}
+                          color={theme.accentSecondary}
+                          strokeWidth={TeleDriveIcons.strokeWidth}
+                        />
+                      ),
+                      onPress: () => {
+                        const fileItem = contextTarget.item;
+                        setContextTarget(null);
+                        void shareFile(fileItem.id).catch((error) => {
+                          Alert.alert(
+                            t.files.downloadFailedTitle,
+                            error instanceof Error
+                              ? error.message
+                              : t.files.downloadFailedTitle,
+                          );
+                        });
                       },
                     },
                   ]

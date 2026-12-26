@@ -487,6 +487,12 @@ export const RestoreEngine = {
         progress: 0.82,
       });
 
+      if (manifest.vaultKeyBase64) {
+        await CryptoBridge.importVaultKeyBase64(manifest.vaultKeyBase64).catch(
+          () => false,
+        );
+      }
+
       let restoredFiles = 0;
       let restoredFolders = 0;
       let missingTelegramFiles = 0;

@@ -168,15 +168,17 @@ export const BackupEngine = {
         progressPct: 12,
       });
 
-      const [folders, files] = await Promise.all([
+      const [folders, files, vaultKeyBase64] = await Promise.all([
         VaultRepository.listFolders(),
         VaultRepository.listFiles(),
+        CryptoBridge.exportVaultKeyBase64().catch(() => null),
       ]);
 
       const manifest: BackupManifest = {
         formatVersion: BACKUP_FORMAT_VERSION,
         backupId,
         createdAt,
+        ...(vaultKeyBase64 ? { vaultKeyBase64 } : {}),
         folders,
         files,
       };
@@ -388,14 +390,16 @@ export const BackupEngine = {
       const backupId = `bkp_${now}_${Math.random().toString(36).slice(2, 8)}`;
       const fileName = buildBackupFileName(now);
 
-      const [folders, files] = await Promise.all([
+      const [folders, files, vaultKeyBase64] = await Promise.all([
         VaultRepository.listFolders(),
         VaultRepository.listFiles(),
+        CryptoBridge.exportVaultKeyBase64().catch(() => null),
       ]);
       const manifestJson = JSON.stringify({
         formatVersion: BACKUP_FORMAT_VERSION,
         backupId,
         createdAt: now,
+        ...(vaultKeyBase64 ? { vaultKeyBase64 } : {}),
         folders,
         files,
       });

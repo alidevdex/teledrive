@@ -1,15 +1,18 @@
 import { Redirect, router } from 'expo-router';
 import {
   ArrowDown,
+  ArrowDownToLine,
   FolderInput,
   FolderOpen,
   Info,
   Pencil,
+  Share2,
   Trash2,
   User,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -68,7 +71,7 @@ import {
 export default function TeleDriveHomeScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTeleDriveTheme();
-  const { rtl, t } = useAppI18n();
+  const { isArabic, rtl, t } = useAppI18n();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<HomeCategory>('all');
@@ -80,14 +83,48 @@ export default function TeleDriveHomeScreen() {
     ready,
     onboardingState,
     account,
+    settings,
     authPromptDismissed,
     folders: storedFolders,
     files: storedFiles,
     openFile,
+    downloadFile,
+    shareFile,
     deleteFile,
   } = useTeleDriveState();
   const { state: updateState, openDialog: openUpdateDialog } = useUpdateManager();
   const showUpdateIndicator = hasCompatibleAvailableUpdate(updateState);
+
+  const handleDownloadFile = async (fileItem: HomeFileItem) => {
+    if (!account.connected) {
+      Alert.alert(
+        t.files.downloadUnavailableTitle,
+        t.files.downloadUnavailableBody,
+        [
+          { text: t.actions.cancel, style: 'cancel' },
+          { text: t.uploadMenu.signIn, onPress: () => router.push('/auth') },
+        ],
+      );
+      return;
+    }
+    const fullName = fileItem.extension
+      ? `${fileItem.name}.${fileItem.extension}`
+      : fileItem.name;
+    try {
+      await downloadFile(fileItem.id);
+      if (settings.downloadNotifications) {
+        Alert.alert(
+          t.files.downloadCompleteTitle,
+          t.files.downloadCompleteBody(fullName),
+        );
+      }
+    } catch (error) {
+      Alert.alert(
+        t.files.downloadFailedTitle,
+        error instanceof Error ? error.message : t.files.downloadFailedTitle,
+      );
+    }
+  };
 
   const folders: HomeFolderItem[] = useMemo(
     () =>
@@ -291,8 +328,55 @@ export default function TeleDriveHomeScreen() {
                   />
                 ),
                 onPress: () => {
-                  openFile(selectedFile.id);
+                  const fileItem = selectedFile;
                   setSelectedFile(null);
+                  void openFile(fileItem.id).catch((error) => {
+                    Alert.alert(
+                      t.files.downloadFailedTitle,
+                      error instanceof Error
+                        ? error.message
+                        : t.files.downloadFailedTitle,
+                    );
+                  });
+                },
+              },
+              {
+                key: 'download',
+                label: t.actions.download,
+                icon: (
+                  <ArrowDownToLine
+                    size={16}
+                    color={theme.accent}
+                    strokeWidth={TeleDriveIcons.strokeWidth}
+                  />
+                ),
+                onPress: () => {
+                  const fileItem = selectedFile;
+                  setSelectedFile(null);
+                  void handleDownloadFile(fileItem);
+                },
+              },
+              {
+                key: 'share',
+                label: isArabic ? 'مشاركة' : 'Share',
+                icon: (
+                  <Share2
+                    size={16}
+                    color={theme.accentSecondary}
+                    strokeWidth={TeleDriveIcons.strokeWidth}
+                  />
+                ),
+                onPress: () => {
+                  const fileItem = selectedFile;
+                  setSelectedFile(null);
+                  void shareFile(fileItem.id).catch((error) => {
+                    Alert.alert(
+                      t.files.downloadFailedTitle,
+                      error instanceof Error
+                        ? error.message
+                        : t.files.downloadFailedTitle,
+                    );
+                  });
                 },
               },
               {

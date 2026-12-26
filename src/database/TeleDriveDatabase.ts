@@ -33,6 +33,7 @@ export const TELEDRIVE_SCHEMA_SQL = `
     telegram_chat_id TEXT NULL,
     telegram_message_id INTEGER NULL,
     telegram_file_id TEXT NULL,
+    iv_base64 TEXT NULL,
     is_encrypted INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,
@@ -119,6 +120,14 @@ export const TELEDRIVE_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_backup_records_created ON backup_records(created_at DESC);
 `;
 
+async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
+  try {
+    await db.execAsync('ALTER TABLE files ADD COLUMN iv_base64 TEXT NULL;');
+  } catch {
+    // Column already exists on fresh or already-migrated databases
+  }
+}
+
 export async function getTeleDriveDatabase(): Promise<SQLite.SQLiteDatabase | null> {
   if (Platform.OS === 'web') {
     // expo-sqlite on web requires COOP/COEP headers for OPFS; fall back cleanly if unavailable
@@ -126,6 +135,7 @@ export async function getTeleDriveDatabase(): Promise<SQLite.SQLiteDatabase | nu
       if (!dbInstance) {
         dbInstance = await SQLite.openDatabaseAsync('teledrive.db');
         await dbInstance.execAsync(TELEDRIVE_SCHEMA_SQL);
+        await ensureSchemaMigrations(dbInstance);
       }
       return dbInstance;
     } catch (error) {
@@ -139,6 +149,7 @@ export async function getTeleDriveDatabase(): Promise<SQLite.SQLiteDatabase | nu
   if (!dbInstance) {
     dbInstance = await SQLite.openDatabaseAsync('teledrive.db');
     await dbInstance.execAsync(TELEDRIVE_SCHEMA_SQL);
+    await ensureSchemaMigrations(dbInstance);
   }
   return dbInstance;
 }

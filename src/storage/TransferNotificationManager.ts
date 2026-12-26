@@ -26,10 +26,30 @@ export interface TransferNotificationRecord {
 
 const activeOperations = new Map<string, TransferNotificationRecord>();
 const operationByNativeKey = new Map<string, string>();
+const operationListeners = new Set<(operations: TransferNotificationRecord[]) => void>();
 let nativeListenersBound = false;
+let permissionPromptedInSession = false;
 let actionHandler:
   | ((action: 'cancel' | 'retry', operationId: string, direction: TransferDirection) => void)
   | null = null;
+
+function emitOperationsChange() {
+  const snapshot = Array.from(activeOperations.values());
+  for (const listener of operationListeners) {
+    try {
+      listener(snapshot);
+    } catch {}
+  }
+}
+
+function normalizeNativeKey(key: string): string {
+  const trimmed = key.replace(/^file:\/\//, '').trim();
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
 
 function formatNotificationCopy(
   record: TransferNotificationRecord,
@@ -106,7 +126,9 @@ function ensureNativeListeners() {
   TelegramClient.addTransferProgressListener((evt: TransferProgressEvent) => {
     const key = evt.operationKey;
     if (!key) return;
-    const operationId = operationByNativeKey.get(key);
+    const operationId =
+      operationByNativeKey.get(key) ??
+      operationByNativeKey.get(normalizeNativeKey(key));
     if (!operationId) return;
     const total = evt.totalBytes > 0 ? evt.totalBytes : 0;
     const pct = total > 0 ? Math.min(99, Math.round((evt.transferredBytes / total) * 100)) : -1;
@@ -160,30 +182,52 @@ export const TransferNotificationManager = {
     return this.hasPermission();
   },
 
+  async ensurePermissionIfEnabled(direction: TransferDirection): Promise<boolean> {
+    const enabled = await isNotificationEnabledFor(direction);
+    if (!enabled) return false;
+    if (await this.hasPermission()) return true;
+    if (permissionPromptedInSession) return false;
+    permissionPromptedInSession = true;
+    try {
+      return await this.requestPermission();
+    } catch {
+      return false;
+    }
+  },
+
   bindNativeKey(operationId: string, nativeKey: string) {
     ensureNativeListeners();
+    const normalized = normalizeNativeKey(nativeKey);
     const record = activeOperations.get(operationId);
     if (record) {
-      record.nativeOperationKey = nativeKey;
+      record.nativeOperationKey = normalized;
     }
     operationByNativeKey.set(nativeKey, operationId);
+    operationByNativeKey.set(normalized, operationId);
   },
 
   unbindNativeKey(nativeKey?: string | null) {
     if (!nativeKey) return;
     operationByNativeKey.delete(nativeKey);
+    operationByNativeKey.delete(normalizeNativeKey(nativeKey));
   },
 
   async notify(record: TransferNotificationRecord): Promise<boolean> {
     ensureNativeListeners();
     activeOperations.set(record.operationId, record);
+    emitOperationsChange();
 
     const enabled = await isNotificationEnabledFor(record.direction);
     if (!enabled) {
       if (record.status === 'cancelled' || record.status === 'completed' || record.status === 'failed') {
         activeOperations.delete(record.operationId);
+        emitOperationsChange();
       }
       return false;
+    }
+
+    if (record.status === 'started') {
+      await this.ensurePermissionIfEnabled(record.direction);
     }
 
     const settings = await SettingsRepository.load();
@@ -213,6 +257,7 @@ export const TransferNotificationManager = {
       this.unbindNativeKey(record.nativeOperationKey);
       activeOperations.delete(record.operationId);
     }
+    emitOperationsChange();
 
     return posted;
   },
@@ -232,10 +277,21 @@ export const TransferNotificationManager = {
     const existing = activeOperations.get(operationId);
     this.unbindNativeKey(existing?.nativeOperationKey);
     activeOperations.delete(operationId);
+    emitOperationsChange();
     await TelegramClient.cancelTransferNotification(operationId);
   },
 
   getTrackedOperations(): TransferNotificationRecord[] {
     return Array.from(activeOperations.values());
+  },
+
+  subscribe(
+    listener: (operations: TransferNotificationRecord[]) => void,
+  ): () => void {
+    operationListeners.add(listener);
+    listener(Array.from(activeOperations.values()));
+    return () => {
+      operationListeners.delete(listener);
+    };
   },
 };

@@ -387,10 +387,11 @@ jest.mock('expo-sqlite', () => ({
           telegram_chat_id: params[7],
           telegram_message_id: params[8],
           telegram_file_id: params[9],
-          is_encrypted: params[10],
-          created_at: params[11],
-          modified_at: params[12],
-          last_opened_at: params[13],
+          iv_base64: params[10],
+          is_encrypted: params[11],
+          created_at: params[12],
+          modified_at: params[13],
+          last_opened_at: params[14],
         });
       } else if (sql.includes('DELETE FROM files')) {
         mockTables.files.clear();

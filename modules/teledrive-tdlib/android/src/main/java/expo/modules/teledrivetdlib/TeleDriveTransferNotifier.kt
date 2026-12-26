@@ -175,8 +175,14 @@ object TeleDriveTransferNotifier {
       }
     }
 
+    val notifManager = NotificationManagerCompat.from(context)
+    val notifId = notificationIdFor(operationId)
+    if (!isOngoing) {
+      notifManager.cancel(notifId)
+    }
+
     return try {
-      NotificationManagerCompat.from(context).notify(notificationIdFor(operationId), builder.build())
+      notifManager.notify(notifId, builder.build())
       true
     } catch (_: SecurityException) {
       false

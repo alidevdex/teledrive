@@ -76,6 +76,8 @@ interface NativeTeleDriveCrypto {
     credential: string,
     credentialType: 'password' | 'recovery_key',
   ): Promise<string>;
+  exportVaultKeyBase64?: () => Promise<string>;
+  importVaultKeyBase64?: (keyBase64: string) => Promise<boolean>;
 }
 
 const nativeCrypto =
@@ -306,6 +308,30 @@ export const CryptoBridge = {
         'DECRYPTION_AUTH_FAILED',
         error instanceof Error ? error.message : 'Backup authentication failed.',
       );
+    }
+  },
+
+  async exportVaultKeyBase64(): Promise<string | null> {
+    if (!nativeCrypto?.exportVaultKeyBase64) return null;
+    try {
+      return await nativeCrypto.exportVaultKeyBase64();
+    } catch (error) {
+      logger.warn('CryptoBridge', 'Unable to export Vault Key for backup', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  },
+
+  async importVaultKeyBase64(keyBase64: string): Promise<boolean> {
+    if (!keyBase64.trim() || !nativeCrypto?.importVaultKeyBase64) return false;
+    try {
+      return await nativeCrypto.importVaultKeyBase64(keyBase64.trim());
+    } catch (error) {
+      logger.warn('CryptoBridge', 'Unable to import Vault Key from backup', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
     }
   },
 };

@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTeleDriveState } from '@/core/AppStateProvider';
 import { useAppI18n } from '@/core/i18n';
+import { VaultRepository } from '@/data/VaultRepository';
 import { FileCategory } from '@/domain/models';
 import { EncryptedTransferPipeline } from '@/storage/EncryptedTransferPipeline';
 import {
@@ -50,6 +51,87 @@ interface ExpandableActionItem {
   icon: React.ReactNode;
   staggerIndex: number;
   onPress: () => void;
+}
+
+function classifyCategory(ext: string): FileCategory {
+  const e = ext.toLowerCase();
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'].includes(e)) return 'images';
+  if (['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(e)) return 'videos';
+  if (['mp3', 'wav', 'aac', 'ogg', 'flac', 'm4a'].includes(e)) return 'audio';
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return 'archives';
+  return 'documents';
+}
+
+async function uploadDirectoryRecursive(
+  dir: Directory,
+  parentFolderId: string | null,
+): Promise<number> {
+  const rawName = dir.name?.trim() || `Folder_${Date.now()}`;
+  let decodedName = rawName;
+  try {
+    decodedName = decodeURIComponent(rawName);
+  } catch {}
+  const createdFolder = await VaultRepository.createFolder(
+    decodedName,
+    parentFolderId,
+  );
+  const targetFolderId = createdFolder?.id ?? parentFolderId;
+
+  let uploadedCount = 0;
+  const entries = dir.list();
+  for (const entry of entries) {
+    if (entry instanceof Directory) {
+      uploadedCount += await uploadDirectoryRecursive(entry, targetFolderId);
+    } else if (entry instanceof File) {
+      const fullName = entry.name || `file_${Date.now()}`;
+      let decodedFileName = fullName;
+      try {
+        decodedFileName = decodeURIComponent(fullName);
+      } catch {}
+      const dotIdx = decodedFileName.lastIndexOf('.');
+      const baseName = dotIdx > 0 ? decodedFileName.slice(0, dotIdx) : decodedFileName;
+      const extension = dotIdx > 0 ? decodedFileName.slice(dotIdx + 1) : 'bin';
+
+      // Stage content:// SAF files into cache so native crypto & TDLib can read them directly
+      const isContentUri = entry.uri.startsWith('content://');
+      const stagedPlain = isContentUri
+        ? new File(
+            Paths.cache,
+            `td_src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${extension}`,
+          )
+        : null;
+      const tempEnc = new File(
+        Paths.cache,
+        `td_enc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.tdenc`,
+      );
+
+      try {
+        let sourceUri = entry.uri;
+        if (stagedPlain) {
+          entry.copy(stagedPlain);
+          sourceUri = stagedPlain.uri;
+        }
+        await EncryptedTransferPipeline.uploadFile({
+          localUri: sourceUri,
+          encryptedTempUri: tempEnc.uri,
+          folderId: targetFolderId,
+          name: baseName,
+          extension,
+          category: classifyCategory(extension),
+          sizeBytes: entry.size ?? 0,
+        });
+        uploadedCount += 1;
+      } finally {
+        try {
+          if (tempEnc.exists) tempEnc.delete();
+        } catch {}
+        try {
+          if (stagedPlain?.exists) stagedPlain.delete();
+        } catch {}
+      }
+    }
+  }
+  return uploadedCount;
 }
 
 function AnimatedActionPill({
@@ -201,15 +283,6 @@ export function TeleDriveUploadAction({
     }
   };
 
-  const classifyCategory = (ext: string): FileCategory => {
-    const e = ext.toLowerCase();
-    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'].includes(e)) return 'images';
-    if (['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(e)) return 'videos';
-    if (['mp3', 'wav', 'aac', 'ogg', 'flac', 'm4a'].includes(e)) return 'audio';
-    if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return 'archives';
-    return 'documents';
-  };
-
   const handleUploadFiles = () =>
     runGuarded(async () => {
       try {
@@ -297,7 +370,17 @@ export function TeleDriveUploadAction({
           );
           return;
         }
+        const uploadedCount = await uploadDirectoryRecursive(
+          picked,
+          currentFolderId,
+        );
         await refreshAll();
+        if (settings.uploadNotifications && uploadedCount > 0) {
+          Alert.alert(
+            t.uploadMenu.uploadCompleteTitle,
+            t.uploadMenu.uploadedCount(uploadedCount),
+          );
+        }
       } catch (error) {
         Alert.alert(
           t.uploadMenu.uploadFailedTitle,

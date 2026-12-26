@@ -48,6 +48,10 @@ export interface AppStrings {
     selectAll: string;
     downloadUnavailableTitle: string;
     downloadUnavailableBody: string;
+    downloadCompleteTitle: string;
+    downloadCompleteBody: (fileName: string) => string;
+    downloadCount: (count: number) => string;
+    downloadFailedTitle: string;
   };
   recent: {
     title: string;
@@ -466,6 +470,11 @@ const EN: AppStrings = {
     selectAll: 'Select all',
     downloadUnavailableTitle: 'Telegram not connected',
     downloadUnavailableBody: 'Sign in to Telegram to download files.',
+    downloadCompleteTitle: 'Download complete',
+    downloadCompleteBody: (fileName) => `Saved "${fileName}" to Downloads/TeleDrive.`,
+    downloadCount: (count) =>
+      `${count} encrypted ${count === 1 ? 'file' : 'files'} saved to Downloads/TeleDrive.`,
+    downloadFailedTitle: 'Download failed',
   },
   recent: {
     title: 'Recent',
@@ -894,6 +903,11 @@ const AR: AppStrings = {
     selectAll: 'تحديد الكل',
     downloadUnavailableTitle: 'تيليجرام غير متصل',
     downloadUnavailableBody: 'سجّل الدخول إلى تيليجرام لتنزيل الملفات.',
+    downloadCompleteTitle: 'اكتمل التنزيل',
+    downloadCompleteBody: (fileName) => `تم حفظ "${fileName}" في Downloads/TeleDrive.`,
+    downloadCount: (count) =>
+      `تم حفظ ${count} ${count === 1 ? 'ملف مشفّر' : 'ملفات مشفّرة'} في Downloads/TeleDrive.`,
+    downloadFailedTitle: 'فشل التنزيل',
   },
   recent: {
     title: 'الأخيرة',

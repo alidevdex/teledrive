@@ -347,4 +347,21 @@ describe('Unified TransferCoordinator & TransferNotificationManager', () => {
       ),
     ).toBe(true);
   });
+
+  test('automatically requests Android notification permission when starting a transfer without permission', async () => {
+    const { PermissionsAndroid } = require('react-native');
+    mockNotificationPermission = false;
+    (PermissionsAndroid.request as { mockClear: () => void }).mockClear();
+
+    await TransferCoordinator.run({
+      operationId: 'up_auto_perm',
+      direction: 'upload',
+      fileName: 'doc.pdf',
+      task: async () => 'ok',
+    });
+
+    expect(PermissionsAndroid.request).toHaveBeenCalledWith(
+      'android.permission.POST_NOTIFICATIONS',
+    );
+  });
 });

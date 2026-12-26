@@ -20,6 +20,7 @@ interface FileRow {
   telegram_chat_id: string | null;
   telegram_message_id: number | null;
   telegram_file_id: string | null;
+  iv_base64?: string | null;
   is_encrypted: number;
   created_at: number;
   modified_at: number;
@@ -48,6 +49,7 @@ function mapFile(row: FileRow): StoredFile {
     telegramChatId: row.telegram_chat_id,
     telegramMessageId: row.telegram_message_id,
     telegramFileId: row.telegram_file_id,
+    ivBase64: row.iv_base64 ?? null,
     isEncrypted: row.is_encrypted === 1,
     createdAt: row.created_at,
     modifiedAt: row.modified_at,
@@ -76,6 +78,16 @@ export const VaultRepository = {
       'SELECT * FROM files ORDER BY modified_at DESC',
     );
     return rows.map(mapFile);
+  },
+
+  async getFileById(id: string): Promise<StoredFile | null> {
+    const db = await getTeleDriveDatabase();
+    if (!db) return null;
+    const row = await db.getFirstAsync<FileRow>(
+      'SELECT * FROM files WHERE id = ? LIMIT 1',
+      [id],
+    );
+    return row ? mapFile(row) : null;
   },
 
   async createFolder(name: string, parentId: string | null): Promise<StorageFolder | null> {
@@ -109,11 +121,38 @@ export const VaultRepository = {
     );
   },
 
-  async deleteFolder(id: string): Promise<void> {
+  async deleteFolder(id: string): Promise<StoredFile[]> {
     const db = await getTeleDriveDatabase();
-    if (!db) return;
-    await db.runAsync('DELETE FROM files WHERE folder_id = ?', [id]);
-    await db.runAsync('DELETE FROM folders WHERE id = ?', [id]);
+    if (!db) return [];
+
+    // Collect the target folder and all descendant subfolders iteratively
+    const allFolders = await this.listFolders();
+    const folderIdsToDelete = new Set<string>([id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const folder of allFolders) {
+        if (
+          folder.parentId &&
+          folderIdsToDelete.has(folder.parentId) &&
+          !folderIdsToDelete.has(folder.id)
+        ) {
+          folderIdsToDelete.add(folder.id);
+          added = true;
+        }
+      }
+    }
+
+    const allFiles = await this.listFiles();
+    const deletedFiles = allFiles.filter(
+      (file) => file.folderId !== null && folderIdsToDelete.has(file.folderId),
+    );
+
+    for (const folderId of folderIdsToDelete) {
+      await db.runAsync('DELETE FROM files WHERE folder_id = ?', [folderId]);
+      await db.runAsync('DELETE FROM folders WHERE id = ?', [folderId]);
+    }
+    return deletedFiles;
   },
 
   async findDuplicateBySha256(sha256: string): Promise<StoredFile | null> {
@@ -190,9 +229,9 @@ export const VaultRepository = {
     await db.runAsync(
       `INSERT OR REPLACE INTO files (
         id, folder_id, name, extension, category, size_bytes, sha256,
-        telegram_chat_id, telegram_message_id, telegram_file_id,
+        telegram_chat_id, telegram_message_id, telegram_file_id, iv_base64,
         is_encrypted, created_at, modified_at, last_opened_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         file.id,
         file.folderId,
@@ -204,6 +243,7 @@ export const VaultRepository = {
         file.telegramChatId,
         file.telegramMessageId,
         file.telegramFileId,
+        file.ivBase64 ?? null,
         file.isEncrypted ? 1 : 0,
         file.createdAt,
         file.modifiedAt,
@@ -240,9 +280,9 @@ export const VaultRepository = {
         await db.runAsync(
           `INSERT INTO files (
             id, folder_id, name, extension, category, size_bytes, sha256,
-            telegram_chat_id, telegram_message_id, telegram_file_id,
+            telegram_chat_id, telegram_message_id, telegram_file_id, iv_base64,
             is_encrypted, created_at, modified_at, last_opened_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             file.id,
             file.folderId,
@@ -254,6 +294,7 @@ export const VaultRepository = {
             file.telegramChatId,
             file.telegramMessageId,
             file.telegramFileId,
+            file.ivBase64 ?? null,
             file.isEncrypted ? 1 : 0,
             file.createdAt,
             file.modifiedAt,

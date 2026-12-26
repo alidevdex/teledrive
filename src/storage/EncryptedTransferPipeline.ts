@@ -57,7 +57,12 @@ export const EncryptedTransferPipeline = {
           throw new TeleDriveError('CANCELLED', 'Upload cancelled.');
         }
 
-        ctx.bindNativeKey(input.encryptedTempUri.replace(/^file:\/\//, '').trim());
+        const rawTempPath = input.encryptedTempUri.replace(/^file:\/\//, '').trim();
+        let decodedTempPath = rawTempPath;
+        try {
+          decodedTempPath = decodeURIComponent(rawTempPath);
+        } catch {}
+        ctx.bindNativeKey(decodedTempPath);
         const uploaded = await TelegramClient.uploadEncryptedArtifact(
           channel.channelId,
           input.encryptedTempUri,
@@ -77,6 +82,7 @@ export const EncryptedTransferPipeline = {
           telegramChatId: channel.channelId,
           telegramMessageId: uploaded.messageId,
           telegramFileId: uploaded.fileId,
+          ivBase64: encrypted.ivBase64,
           isEncrypted: true,
           createdAt: now,
           modifiedAt: now,

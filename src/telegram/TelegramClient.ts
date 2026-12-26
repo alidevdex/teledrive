@@ -100,6 +100,13 @@ interface NativeTeleDriveTdlib {
     title: string,
     body: string,
   ): Promise<boolean>;
+  saveFileToDownloads(
+    sourcePath: string,
+    fileName: string,
+    mimeType: string,
+  ): Promise<string>;
+  openLocalFile(filePath: string, mimeType: string): Promise<boolean>;
+  shareLocalFile(filePath: string, mimeType: string): Promise<boolean>;
 }
 
 const nativeTdlib =
@@ -309,6 +316,27 @@ export const TelegramClient = {
   ): Promise<boolean> {
     if (!nativeTdlib?.setBackgroundTransferService) return false;
     return nativeTdlib.setBackgroundTransferService(activeCount, title, body);
+  },
+
+  async saveFileToDownloads(
+    sourcePath: string,
+    fileName: string,
+    mimeType = '',
+  ): Promise<string> {
+    if (!nativeTdlib?.saveFileToDownloads) {
+      return sourcePath;
+    }
+    return nativeTdlib.saveFileToDownloads(sourcePath, fileName, mimeType);
+  },
+
+  async openLocalFile(filePath: string, mimeType = ''): Promise<boolean> {
+    if (!nativeTdlib?.openLocalFile) return false;
+    return nativeTdlib.openLocalFile(filePath, mimeType);
+  },
+
+  async shareLocalFile(filePath: string, mimeType = ''): Promise<boolean> {
+    if (!nativeTdlib?.shareLocalFile) return false;
+    return nativeTdlib.shareLocalFile(filePath, mimeType);
   },
 
   addTransferProgressListener(
