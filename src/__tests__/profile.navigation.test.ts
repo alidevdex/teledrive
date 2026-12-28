@@ -238,8 +238,6 @@ const mockTeleDriveState = {
   refreshAll: jest.fn(async () => {}),
   restartProductTour: jest.fn(async () => {}),
   restartWelcomeOnboarding: jest.fn(async () => {}),
-  resetAuthPrompt: jest.fn(),
-  dismissAuthPrompt: jest.fn(),
 };
 
 jest.mock('@/core/AppStateProvider', () => ({

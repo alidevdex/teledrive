@@ -1,10 +1,11 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppStateProvider, useTeleDriveState } from '@/core/AppStateProvider';
+import { resolveAuthRedirect } from '@/core/authGuard';
 import { ProductTourOverlay } from '@/features/onboarding/ProductTourOverlay';
 import { UpdatePromptModal } from '@/features/updates/UpdatePromptModal';
 import { TeleDriveCinematicSplash } from '@/ui/components';
@@ -17,13 +18,26 @@ import {
 SplashScreen.preventAutoHideAsync();
 
 function ThemedRoot() {
-  const { ready } = useTeleDriveState();
+  const { ready, account, onboardingState } = useTeleDriveState();
+  const pathname = usePathname();
   const theme = useTeleDriveTheme();
   const [showSplash, setShowSplash] = useState(true);
   const startupCheckedRef = useRef(false);
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false);
   }, []);
+
+  useEffect(() => {
+    const redirectTarget = resolveAuthRedirect({
+      ready,
+      onboardingCompleted: onboardingState.onboardingCompleted,
+      connected: account.connected,
+      pathname,
+    });
+    if (redirectTarget) {
+      router.replace(redirectTarget);
+    }
+  }, [ready, onboardingState.onboardingCompleted, account.connected, pathname]);
 
   useEffect(() => {
     const stopMonitors = startUpdateManagerMonitors();
@@ -92,7 +106,7 @@ function ThemedRoot() {
         <Stack.Screen name="settings/appearance" />
         <Stack.Screen name="settings/about" />
       </Stack>
-      <ProductTourOverlay />
+      {account.connected ? <ProductTourOverlay /> : null}
       <UpdatePromptModal />
       <TeleDriveCinematicSplash
         visible={showSplash}

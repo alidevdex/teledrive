@@ -1,6 +1,6 @@
 {
   "name": "teledrive-desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "TeleDrive Native Desktop Application for Windows, Linux, and macOS",
   "private": true,
   "main": "dist-electron/platform/electronMain.js",

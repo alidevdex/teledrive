@@ -84,7 +84,6 @@ export default function TeleDriveHomeScreen() {
     onboardingState,
     account,
     settings,
-    authPromptDismissed,
     folders: storedFolders,
     files: storedFiles,
     openFile,
@@ -166,7 +165,7 @@ export default function TeleDriveHomeScreen() {
     return <Redirect href="/onboarding" />;
   }
 
-  if (!account.connected && !authPromptDismissed) {
+  if (!account.connected) {
     return <Redirect href="/auth" />;
   }
 

@@ -46,7 +46,6 @@ interface AppStateContextValue {
   account: StorageAccount;
   settings: TeleDriveSettings;
   onboardingState: OnboardingState;
-  authPromptDismissed: boolean;
   tourActive: boolean;
   tourStep: number;
   tourUploadMenuDismissSignal: number;
@@ -65,8 +64,6 @@ interface AppStateContextValue {
   ) => Promise<TourRect | null>;
   completeOnboarding: () => Promise<void>;
   skipOnboarding: () => Promise<void>;
-  dismissAuthPrompt: () => void;
-  resetAuthPrompt: () => void;
   completeTour: () => Promise<void>;
   skipTour: () => Promise<void>;
   restartProductTour: () => Promise<void>;
@@ -101,7 +98,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [onboardingState, setOnboardingState] = useState<OnboardingState>(
     DEFAULT_ONBOARDING_STATE,
   );
-  const [authPromptDismissed, setAuthPromptDismissed] = useState(false);
   const [tourActive, setTourActive] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const [tourUploadMenuDismissSignal, setTourUploadMenuDismissSignal] = useState(0);
@@ -347,14 +343,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [onboardingState]);
 
-  const dismissAuthPrompt = useCallback(() => {
-    setAuthPromptDismissed(true);
-  }, []);
-
-  const resetAuthPrompt = useCallback(() => {
-    setAuthPromptDismissed(false);
-  }, []);
-
   const completeTour = useCallback(async () => {
     setTourActive(false);
     const next = await OnboardingRepository.save({
@@ -394,7 +382,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
     setTourActive(false);
     setTourStep(0);
-    setAuthPromptDismissed(false);
     setOnboardingState(next);
   }, []);
 
@@ -603,7 +590,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         account,
         settings,
         onboardingState,
-        authPromptDismissed,
         tourActive,
         tourStep,
         tourUploadMenuDismissSignal,
@@ -616,8 +602,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         measureTourTarget,
         completeOnboarding,
         skipOnboarding,
-        dismissAuthPrompt,
-        resetAuthPrompt,
         completeTour,
         skipTour,
         restartProductTour,

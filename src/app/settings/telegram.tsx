@@ -53,7 +53,7 @@ export function maskPhoneNumber(phone: string | null | undefined): string {
 export default function TelegramConnectionSettingsScreen() {
   const theme = useTeleDriveTheme();
   const { rtl, t } = useAppI18n();
-  const { account, refreshAll, resetAuthPrompt } = useTeleDriveState();
+  const { account, refreshAll } = useTeleDriveState();
   const [busy, setBusy] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -104,7 +104,6 @@ export default function TelegramConnectionSettingsScreen() {
     setFeedback(null);
     try {
       await TelegramClient.logout();
-      resetAuthPrompt();
       await refreshAll();
       router.replace('/auth');
     } catch (error) {

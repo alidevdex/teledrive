@@ -111,7 +111,7 @@ function formatUserAuthError(error: unknown, isArabic: boolean): string {
 export default function TelegramAuthScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTeleDriveTheme();
-  const { refreshAll, dismissAuthPrompt, settings } = useTeleDriveState();
+  const { refreshAll, settings } = useTeleDriveState();
   const { isArabic, rtl, t } = useAppI18n();
 
   const [stage, setStage] = useState<AuthStage>('phone');
@@ -211,7 +211,6 @@ export default function TelegramAuthScreen() {
   const completeSignIn = async () => {
     await StorageChannelManager.ensureReadyChannel();
     await refreshAll();
-    dismissAuthPrompt();
     router.replace('/');
   };
 
@@ -321,11 +320,6 @@ export default function TelegramAuthScreen() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleContinueOffline = () => {
-    dismissAuthPrompt();
-    router.replace('/');
   };
 
   const countryDisplayName = isArabic
@@ -737,16 +731,6 @@ export default function TelegramAuthScreen() {
             </View>
           ) : null}
         </LiquidGlassSurface>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={handleContinueOffline}
-          style={({ pressed }) => [styles.skipBtn, pressed && styles.pressed]}
-        >
-          <Text style={[styles.skipText, { color: theme.textMuted }]}>
-            {isArabic ? 'المتابعة لاحقاً' : 'Continue without signing in'}
-          </Text>
-        </Pressable>
       </ScrollView>
 
       {/* Searchable Telegram Country Picker Modal */}
@@ -976,14 +960,6 @@ const styles = StyleSheet.create({
   },
   metaText: {
     ...TeleDriveTypography.caption,
-  },
-  skipBtn: {
-    alignSelf: 'center',
-    paddingVertical: TeleDriveSpacing.xs,
-    paddingHorizontal: TeleDriveSpacing.md,
-  },
-  skipText: {
-    ...TeleDriveTypography.callout,
   },
   disabled: {
     opacity: 0.6,
