@@ -25,7 +25,7 @@ dependencies {
   implementation 'androidx.core:core-ktx:1.16.0'
   implementation 'androidx.documentfile:documentfile:1.0.1'
   implementation 'androidx.work:work-runtime-ktx:2.10.0'
-  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
   // Official TDLib Android JNI/Java bindings (`libtdjson.so` + `org.drinkless.tdlib`)
   // must be placed in libs/ or jniLibs/ built from https://github.com/tdlib/td
   compileOnly fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
