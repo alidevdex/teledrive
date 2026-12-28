@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } fr
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppStateProvider, useTeleDriveState } from '@/core/AppStateProvider';
@@ -15,7 +16,53 @@ import {
   UpdateManager,
 } from '@/updates';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/**
+ * Root error boundary: a startup render error must show an honest,
+ * recoverable screen instead of crashing the app on open.
+ */
+export function ErrorBoundary({
+  error,
+  retry,
+}: {
+  error: Error;
+  retry: () => Promise<void>;
+}) {
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: '#111110',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        gap: 16,
+      }}
+    >
+      <Text style={{ color: '#F2E8D5', fontSize: 20, fontWeight: '700', textAlign: 'center' }}>
+        TeleDrive could not start
+      </Text>
+      <Text style={{ color: '#D8C7A9', fontSize: 14, textAlign: 'center' }}>
+        {error?.message ?? 'Unexpected startup error.'}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          void retry().catch(() => {});
+        }}
+        style={{
+          backgroundColor: '#F2E8D5',
+          borderRadius: 999,
+          paddingHorizontal: 28,
+          paddingVertical: 12,
+        }}
+      >
+        <Text style={{ color: '#111110', fontSize: 15, fontWeight: '600' }}>Retry</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 function ThemedRoot() {
   const { ready, account, onboardingState } = useTeleDriveState();
@@ -119,7 +166,7 @@ function ThemedRoot() {
 
 export default function RootLayout() {
   useEffect(() => {
-    SplashScreen.hideAsync();
+    SplashScreen.hideAsync().catch(() => {});
   }, []);
 
   return (
