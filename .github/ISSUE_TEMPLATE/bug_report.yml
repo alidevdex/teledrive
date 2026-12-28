@@ -1,0 +1,89 @@
+name: Bug Report
+description: Report a reproducible defect in TeleDrive (Android or Desktop)
+title: "[Bug]: "
+labels: ["bug", "needs investigation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug in TeleDrive. Never include Telegram API hashes, verification codes, 2FA passwords, backup passwords, or Recovery Keys in issue reports.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Which TeleDrive platform is affected?
+      options:
+        - Android
+        - Desktop (Linux)
+        - Desktop (Windows)
+        - Desktop (macOS)
+        - Cross-Platform
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Application Version
+      description: Exact TeleDrive version or commit SHA (e.g. v0.0.3)
+      placeholder: v0.0.3
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating System & Device
+      description: OS version, architecture/ABI, and device model if applicable
+      placeholder: Android 14 (arm64-v8a) / Ubuntu 24.04 x64
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reproducible
+    attributes:
+      label: Reproducibility
+      options:
+        - Always reproducible
+        - Sometimes / Intermittent
+        - Happened once
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal numbered steps to reproduce the issue
+      placeholder: |
+        1. Open TeleDrive
+        2. Navigate to ...
+        3. Tap/Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots
+      description: Paste sanitized error logs, stack traces, or attach screenshots (redact personal data and tokens).
+      render: text
+    validations:
+      required: false

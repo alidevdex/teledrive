@@ -1,0 +1,48 @@
+name: Feature Request
+description: Propose a new capability or enhancement for TeleDrive
+title: "[Feature]: "
+labels: ["feature", "enhancement"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Affected Platform
+      options:
+        - Android
+        - Desktop (Windows / Linux / macOS)
+        - Both (Android & Desktop)
+        - Infrastructure / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Being Solved
+      description: Describe the workflow gap or limitation you are encountering.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe clearly how the feature should behave.
+    validations:
+      required: true
+
+  - type: textarea
+    id: benefits
+    attributes:
+      label: Expected Benefits
+      description: Who benefits and how does this improve reliability, usability, or security?
+    validations:
+      required: true
+
+  - type: textarea
+    id: technical
+    attributes:
+      label: Technical Considerations
+      description: Optional notes on TDLib, encryption compatibility, Android scoped storage, or Electron IPC impact.
+    validations:
+      required: false

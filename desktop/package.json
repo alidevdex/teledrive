@@ -2,6 +2,11 @@
   "name": "teledrive-desktop",
   "version": "0.0.3",
   "description": "TeleDrive Native Desktop Application for Windows, Linux, and macOS",
+  "homepage": "https://github.com/alidevdex/teledrive",
+  "author": {
+    "name": "alidevdex",
+    "email": "alidevdex@users.noreply.github.com"
+  },
   "private": true,
   "main": "dist-electron/platform/electronMain.js",
   "scripts": {

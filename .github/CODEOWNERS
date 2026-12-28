@@ -1,0 +1,20 @@
+# Default repository maintainer
+* @alidevdex
+
+# Security, encryption, and backup integrity
+/src/security/ @alidevdex
+/src/backup/ @alidevdex
+/modules/teledrive-crypto/ @alidevdex
+/desktop/src/services/DesktopCryptoService.ts @alidevdex
+/SECURITY.md @alidevdex
+
+# Android TDLib native module & build configuration
+/modules/teledrive-tdlib/ @alidevdex
+/app.json @alidevdex
+
+# Desktop Electron platform & IPC boundaries
+/desktop/src/platform/ @alidevdex
+/desktop/config/ @alidevdex
+
+# CI/CD, release automation, and repository governance
+/.github/ @alidevdex
