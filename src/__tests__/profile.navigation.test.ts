@@ -349,6 +349,35 @@ jest.mock('@/updates', () => {
   };
 });
 
+jest.mock('@onlymoein/liquidglass-native', () => ({
+  Backdrop: 'Backdrop',
+  Button: 'Button',
+  Glass: 'Glass',
+  GlassGroup: 'GlassGroup',
+  SegmentedControl: 'SegmentedControl',
+  Slider: 'Slider',
+  Switch: 'Switch',
+  TabBar: 'TabBar',
+  isLiquidGlassAvailable: () => false,
+}));
+
+jest.mock('@/storage/AutoUploadManager', () => ({
+  AutoUploadManager: {
+    subscribeFolders: jest.fn(() => () => {}),
+    refreshPermissionStates: jest.fn(async () => []),
+    syncSchedule: jest.fn(async () => true),
+    syncNow: jest.fn(async () => ({
+      scannedFolders: 0,
+      uploadedCount: 0,
+      deduplicatedCount: 0,
+      failedCount: 0,
+      revokedFolders: [],
+    })),
+    pickAndAddFolder: jest.fn(async () => null),
+    removeFolder: jest.fn(async () => {}),
+  },
+}));
+
 import { router } from 'expo-router';
 import TeleDriveProfileScreen from '@/app/profile';
 import AboutApplicationSettingsScreen from '@/app/settings/about';
@@ -420,17 +449,18 @@ describe('TeleDrive Profile -> Settings Navigation', () => {
     const navRows = elements.filter((el) => el.type === SettingsNavigationRow);
 
     const expectedMapping: Array<[string, string, unknown]> = [
-      ['Telegram account', '/settings/telegram', TelegramConnectionSettingsScreen],
-      ['Upload & Download', '/settings/transfers', UploadDownloadSettingsScreen],
+      ['Account', '/settings/telegram', TelegramConnectionSettingsScreen],
+      ['Upload', '/settings/transfers', UploadDownloadSettingsScreen],
       ['Backup & Restore', '/settings/backup', BackupOverviewScreen],
-      ['Proxy & network', '/settings/proxy', ProxySettingsScreen],
+      ['Network & Proxy', '/settings/proxy', ProxySettingsScreen],
       ['Appearance & language', '/settings/appearance', AppearanceSettingsScreen],
-      ['About TeleDrive', '/settings/about', AboutApplicationSettingsScreen],
+      ['About App', '/settings/about', AboutApplicationSettingsScreen],
     ];
 
     expect(navRows.map((r) => r.props?.label)).toEqual(
       expectedMapping.map(([label]) => label),
     );
+    expect(navRows.every((r) => r.props?.value === undefined)).toBe(true);
 
     for (const [label, expectedRoute, targetComponent] of expectedMapping) {
       expect(typeof targetComponent).toBe('function');
@@ -505,6 +535,7 @@ describe('TeleDrive Profile -> Settings Navigation', () => {
     const elements = collectElements(screen);
     const switches = elements.filter((el) => el.type === SettingsSwitchRow);
     expect(switches.map((s) => s.props?.label)).toEqual([
+      'Automatic Upload',
       'Wi-Fi Only',
       'Automatic Retry',
       'Background Upload',
@@ -635,8 +666,8 @@ describe('TeleDrive Profile -> Settings Navigation', () => {
       const elements = collectElements(tree);
       const navRows = elements.filter((el) => el.type === SettingsNavigationRow);
       expect(navRows.map((r) => r.props?.label)).toEqual([
-        'حساب تيليجرام',
-        'الرفع والتنزيل',
+        'الحساب',
+        'الرفع',
         'النسخ الاحتياطي والاستعادة',
         'الشبكة والبروكسي',
         'المظهر واللغة',

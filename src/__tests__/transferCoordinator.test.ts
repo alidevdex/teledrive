@@ -364,4 +364,44 @@ describe('Unified TransferCoordinator & TransferNotificationManager', () => {
       'android.permission.POST_NOTIFICATIONS',
     );
   });
+
+  test('pauses and resumes an active upload with proper external notification states', async () => {
+    let attempts = 0;
+    const gate: { release?: () => void } = {};
+
+    const promise = TransferCoordinator.run({
+      operationId: 'up_pause_resume',
+      direction: 'upload',
+      fileName: 'clip.mp4',
+      task: async (ctx) => {
+        attempts += 1;
+        ctx.bindNativeKey('native_pause_1');
+        if (attempts === 1) {
+          await new Promise<void>((resolve) => {
+            gate.release = resolve;
+          });
+          throw new Error('Cancelled while paused');
+        }
+        return 'uploaded_after_resume';
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 25));
+    await TransferCoordinator.pause('up_pause_resume');
+    gate.release?.();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(
+      mockShownNotifications.some(
+        (n) =>
+          n.operationId === 'up_pause_resume' &&
+          n.status === 'paused' &&
+          n.canResume === true,
+      ),
+    ).toBe(true);
+
+    await TransferCoordinator.resume('up_pause_resume');
+    await expect(promise).resolves.toBe('uploaded_after_resume');
+    expect(attempts).toBe(2);
+  });
 });

@@ -184,10 +184,6 @@ function AnimatedActionPill({
           style={[
             styles.actionPill,
             TeleDriveElevation.floating,
-            {
-              backgroundColor: theme.surfaceElevated,
-              borderColor: theme.borderStrong,
-            },
           ]}
         >
           <View
@@ -330,12 +326,6 @@ export function TeleDriveUploadAction({
           }
         }
         await refreshAll();
-        if (settings.uploadNotifications) {
-          Alert.alert(
-            t.uploadMenu.uploadCompleteTitle,
-            t.uploadMenu.uploadedCount(uploadedCount),
-          );
-        }
       } catch (error) {
         Alert.alert(
           t.uploadMenu.uploadFailedTitle,
@@ -370,17 +360,8 @@ export function TeleDriveUploadAction({
           );
           return;
         }
-        const uploadedCount = await uploadDirectoryRecursive(
-          picked,
-          currentFolderId,
-        );
+        await uploadDirectoryRecursive(picked, currentFolderId);
         await refreshAll();
-        if (settings.uploadNotifications && uploadedCount > 0) {
-          Alert.alert(
-            t.uploadMenu.uploadCompleteTitle,
-            t.uploadMenu.uploadedCount(uploadedCount),
-          );
-        }
       } catch (error) {
         Alert.alert(
           t.uploadMenu.uploadFailedTitle,

@@ -23,8 +23,9 @@ export interface LiquidGlassSurfaceProps {
 }
 
 /**
- * Base TeleDrive Liquid Glass surface powered by @onlymoein/liquidglass-native.
- * Adapts seamlessly between Dark Cream and Light Cream modes.
+ * Base TeleDrive Liquid Glass surface powered directly by @onlymoein/liquidglass-native.
+ * On Android and iOS, renders the library's native `<Glass>` directly without
+ * custom opacity/BlurView stand-ins, preserving TeleDrive's warm cream identity via `tint` and `colorScheme`.
  */
 export function LiquidGlassSurface({
   children,
@@ -36,29 +37,24 @@ export function LiquidGlassSurface({
   const material = TeleDriveGlassMaterials[variant];
   const theme = useTeleDriveTheme();
 
-  const resolvedBg =
-    variant === 'cream'
-      ? theme.accent
-      : variant === 'elevated'
-        ? theme.glassElevated
-        : theme.glassBg;
-  const resolvedBorder =
-    variant === 'cream' ? theme.borderAccent : theme.borderStrong;
-
-  if (Platform.OS === 'web' || !isLiquidGlassAvailable()) {
+  if (Platform.OS === 'web') {
+    const webBg =
+      variant === 'cream'
+        ? theme.accent
+        : variant === 'elevated'
+          ? theme.glassElevated
+          : theme.glassBg;
     return (
       <View
         style={[
           styles.base,
           {
-            backgroundColor: resolvedBg,
-            borderColor: resolvedBorder,
+            backgroundColor: webBg,
+            borderColor: variant === 'cream' ? theme.borderAccent : theme.borderStrong,
             borderWidth: material.borderWidth,
             borderRadius: radius,
           },
-          Platform.OS === 'web'
-            ? ({ backdropFilter: `blur(${material.blurRadius}px)` } as ViewStyle)
-            : undefined,
+          { backdropFilter: `blur(${material.blurRadius}px)` } as ViewStyle,
           style,
         ]}
       >
@@ -70,14 +66,12 @@ export function LiquidGlassSurface({
   return (
     <Glass
       variant={material.glassVariant}
-      tint={variant === 'cream' ? theme.accent : resolvedBg}
+      tint={variant === 'cream' ? theme.accent : undefined}
       interactive={interactive}
       colorScheme={theme.isDark ? 'dark' : 'light'}
       style={[
         styles.base,
         {
-          borderColor: resolvedBorder,
-          borderWidth: material.borderWidth,
           borderRadius: radius,
         },
         style,
@@ -89,8 +83,8 @@ export function LiquidGlassSurface({
 }
 
 /**
- * Wraps scrollable/background content so sibling `<LiquidGlassSurface>` views
- * on Android can refract and blur what lies behind them via `<Backdrop>`.
+ * Wraps scrollable/background content so sibling `<LiquidGlassSurface>`, `<TabBar>`,
+ * and `<Glass>` views on Android sample and refract real content behind them via `<Backdrop>`.
  */
 export function LiquidGlassBackdrop({
   children,
@@ -99,10 +93,11 @@ export function LiquidGlassBackdrop({
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  if (Platform.OS === 'web' || !isLiquidGlassAvailable()) {
-    return <View style={style}>{children}</View>;
+  const theme = useTeleDriveTheme();
+  if (Platform.OS === 'web') {
+    return <View style={[{ backgroundColor: theme.bg }, style]}>{children}</View>;
   }
-  return <Backdrop style={style}>{children}</Backdrop>;
+  return <Backdrop style={[{ backgroundColor: theme.bg }, style]}>{children}</Backdrop>;
 }
 
 export { GlassGroup as LiquidGlassGroup, isLiquidGlassAvailable };

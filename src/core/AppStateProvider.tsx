@@ -306,6 +306,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ready, settings.autoBackupEnabled]);
 
+  useEffect(() => {
+    if (!ready || !settings.autoUploadEnabled) return;
+    let cleanup: (() => void) | null = null;
+    let cancelled = false;
+    void import('@/storage/AutoUploadManager')
+      .then(({ AutoUploadManager }) => {
+        if (cancelled) return;
+        void AutoUploadManager.syncSchedule(settings).catch(() => {});
+        cleanup = AutoUploadManager.startMonitors(refreshAll);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [ready, refreshAll, settings]);
+
   const completeOnboarding = useCallback(async () => {
     const next = await OnboardingRepository.save({
       ...onboardingState,

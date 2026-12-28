@@ -1,5 +1,6 @@
+import { Backdrop } from '@onlymoein/liquidglass-native';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -19,7 +20,7 @@ export interface GlassModalSheetProps {
 }
 
 /**
- * Translucent Liquid Glass bottom modal sheet.
+ * Translucent Liquid Glass bottom modal sheet with an Android Backdrop sibling.
  */
 export function GlassModalSheet({ visible, title, onClose, children }: GlassModalSheetProps) {
   const insets = useSafeAreaInsets();
@@ -33,7 +34,14 @@ export function GlassModalSheet({ visible, title, onClose, children }: GlassModa
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={[styles.backdrop, { backgroundColor: theme.glassScrim }]}>
+      <View style={styles.backdrop}>
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <LiquidGlassSurface
           variant="elevated"

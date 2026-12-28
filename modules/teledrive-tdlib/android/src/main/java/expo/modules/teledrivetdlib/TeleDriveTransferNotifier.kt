@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,8 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Centralized Android system notification manager shared by both Upload and Download services.
- * Creates channels idempotently, assigns distinct stable IDs per operation, throttles high-frequency
- * progress updates, and wires Cancel / Retry actions back into TeleDriveTdlibModule.
+ * Uses the official monochrome TeleDrive status-bar icon and app launcher large icon,
+ * creates channels idempotently, throttles high-frequency progress updates, and wires
+ * Pause / Resume / Cancel / Retry actions back into TeleDriveTdlibModule.
  */
 object TeleDriveTransferNotifier {
   const val CHANNEL_PROGRESS_ID = "teledrive_transfer_progress"
@@ -35,6 +39,28 @@ object TeleDriveTransferNotifier {
 
   private val channelsInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
   private val throttleCache = ConcurrentHashMap<String, ThrottleEntry>()
+  @Volatile private var cachedAppLargeIcon: Bitmap? = null
+
+  private fun loadAppLargeIcon(context: Context): Bitmap? {
+    cachedAppLargeIcon?.let { if (!it.isRecycled) return it }
+    return try {
+      val drawable = context.packageManager.getApplicationIcon(context.applicationInfo)
+      val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+        drawable.bitmap
+      } else {
+        val size = 128
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        out
+      }
+      cachedAppLargeIcon = bmp
+      bmp
+    } catch (_: Throwable) {
+      null
+    }
+  }
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -88,14 +114,15 @@ object TeleDriveTransferNotifier {
     body: String,
   ): Notification {
     ensureChannels(context)
-    return NotificationCompat.Builder(context, CHANNEL_PROGRESS_ID)
-      .setSmallIcon(android.R.drawable.stat_sys_upload)
+    val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS_ID)
+      .setSmallIcon(R.drawable.ic_stat_teledrive)
       .setContentTitle(title)
       .setContentText(body)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setContentIntent(createLaunchIntent(context, "foreground", "transfer"))
-      .build()
+    loadAppLargeIcon(context)?.let { builder.setLargeIcon(it) }
+    return builder.build()
   }
 
   fun showOrUpdate(
@@ -109,6 +136,8 @@ object TeleDriveTransferNotifier {
     statusText: String,
     canRetry: Boolean,
     canCancel: Boolean,
+    canPause: Boolean = false,
+    canResume: Boolean = false,
   ): Boolean {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) {
@@ -133,17 +162,15 @@ object TeleDriveTransferNotifier {
 
     throttleCache[operationId] = ThrottleEntry(status, progressPct, now)
 
-    val isOngoing = status == "started" || status == "progress" || status == "waiting_for_wifi"
+    val isOngoing =
+      status == "started" ||
+        status == "progress" ||
+        status == "waiting_for_wifi" ||
+        status == "paused"
     val channelId = if (isOngoing) CHANNEL_PROGRESS_ID else CHANNEL_STATUS_ID
-    val smallIcon = when {
-      status == "completed" -> android.R.drawable.stat_sys_download_done
-      status == "failed" -> android.R.drawable.stat_notify_error
-      direction == "download" -> android.R.drawable.stat_sys_download
-      else -> android.R.drawable.stat_sys_upload
-    }
 
     val builder = NotificationCompat.Builder(context, channelId)
-      .setSmallIcon(smallIcon)
+      .setSmallIcon(R.drawable.ic_stat_teledrive)
       .setContentTitle(titleText.ifBlank { fileName })
       .setContentText(statusText)
       .setSubText(fileName)
@@ -152,10 +179,25 @@ object TeleDriveTransferNotifier {
       .setAutoCancel(!isOngoing)
       .setContentIntent(createLaunchIntent(context, operationId, direction))
 
+    loadAppLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
     if (isOngoing) {
       val indeterminate = status == "started" || status == "waiting_for_wifi" || progressPct < 0
       val clamped = progressPct.coerceIn(0, 100)
       builder.setProgress(100, if (indeterminate) 0 else clamped, indeterminate)
+      if (status == "paused" && canResume) {
+        builder.addAction(
+          android.R.drawable.ic_media_play,
+          "Resume",
+          createActionIntent(context, "resume", operationId, direction)
+        )
+      } else if (status != "paused" && canPause) {
+        builder.addAction(
+          android.R.drawable.ic_media_pause,
+          "Pause",
+          createActionIntent(context, "pause", operationId, direction)
+        )
+      }
       if (canCancel) {
         builder.addAction(
           android.R.drawable.ic_menu_close_clear_cancel,

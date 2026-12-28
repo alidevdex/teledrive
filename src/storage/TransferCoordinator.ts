@@ -25,7 +25,9 @@ interface ActiveTransferHandle {
   fileName: string;
   nativeCancelKey?: string;
   cancelled: boolean;
+  paused: boolean;
   abortFns: Set<() => void>;
+  resumeFns: Set<() => void>;
   retryFn?: () => Promise<unknown>;
 }
 
@@ -207,6 +209,23 @@ async function cancellableDelay(
   });
 }
 
+async function waitWhilePaused(handle: ActiveTransferHandle): Promise<void> {
+  while (handle.paused && !handle.cancelled) {
+    await new Promise<void>((resolve) => {
+      let resolved = false;
+      const done = () => {
+        if (resolved) return;
+        resolved = true;
+        handle.resumeFns.delete(done);
+        handle.abortFns.delete(done);
+        resolve();
+      };
+      handle.resumeFns.add(done);
+      handle.abortFns.add(done);
+    });
+  }
+}
+
 function ensureNotificationActionHandler() {
   if (actionsRegistered) return;
   actionsRegistered = true;
@@ -214,6 +233,10 @@ function ensureNotificationActionHandler() {
   TransferNotificationManager.setActionHandler((action, operationId) => {
     if (action === 'cancel') {
       void TransferCoordinator.cancel(operationId);
+    } else if (action === 'pause') {
+      void TransferCoordinator.pause(operationId);
+    } else if (action === 'resume') {
+      void TransferCoordinator.resume(operationId);
     } else if (action === 'retry') {
       const retryFn = failedRetryRunners.get(operationId);
       if (retryFn) {
@@ -227,9 +250,48 @@ function ensureNotificationActionHandler() {
 /**
  * Shared parameterized coordinator for both Encrypted Uploads and Encrypted Downloads.
  * Enforces Wi-Fi Only policies, bounded Automatic Retry, Background service lifecycle,
- * cancellation, and unified Android system notifications.
+ * pause/resume/cancellation, and external Android system notifications.
  */
 export const TransferCoordinator = {
+  async pause(operationId: string): Promise<void> {
+    const handle = activeHandles.get(operationId);
+    if (!handle || handle.cancelled || handle.paused) return;
+    handle.paused = true;
+    if (handle.nativeCancelKey) {
+      await TelegramClient.cancelTransfer(handle.nativeCancelKey).catch(() => false);
+    }
+    const tracked = TransferNotificationManager.getTrackedOperations().find(
+      (op) => op.operationId === operationId,
+    );
+    await TransferNotificationManager.notify({
+      operationId: handle.operationId,
+      direction: handle.direction,
+      fileName: handle.fileName,
+      status: 'paused',
+      progressPct: tracked?.progressPct ?? -1,
+      nativeOperationKey: handle.nativeCancelKey,
+    });
+    await syncBackgroundServiceState();
+  },
+
+  async resume(operationId: string): Promise<void> {
+    const handle = activeHandles.get(operationId);
+    if (!handle || handle.cancelled || !handle.paused) return;
+    handle.paused = false;
+    await TransferNotificationManager.notify({
+      operationId: handle.operationId,
+      direction: handle.direction,
+      fileName: handle.fileName,
+      status: 'started',
+      progressPct: -1,
+      nativeOperationKey: handle.nativeCancelKey,
+    });
+    for (const wake of Array.from(handle.resumeFns)) {
+      wake();
+    }
+    await syncBackgroundServiceState();
+  },
+
   async cancel(operationId: string): Promise<void> {
     const handle = activeHandles.get(operationId);
     if (!handle) {
@@ -237,8 +299,12 @@ export const TransferCoordinator = {
       return;
     }
     handle.cancelled = true;
+    handle.paused = false;
     for (const abort of Array.from(handle.abortFns)) {
       abort();
+    }
+    for (const wake of Array.from(handle.resumeFns)) {
+      wake();
     }
     if (handle.nativeCancelKey) {
       await TelegramClient.cancelTransfer(handle.nativeCancelKey).catch(() => false);
@@ -271,7 +337,9 @@ export const TransferCoordinator = {
         direction: params.direction,
         fileName: params.fileName,
         cancelled: false,
+        paused: false,
         abortFns: new Set(),
+        resumeFns: new Set(),
         retryFn: runner,
       };
       activeHandles.set(operationId, handle);
@@ -289,8 +357,10 @@ export const TransferCoordinator = {
 
         let attempt = 0;
         while (true) {
+          await waitWhilePaused(handle);
           await waitForWifiIfRequired(handle);
           await waitForForegroundIfRequired(handle);
+          await waitWhilePaused(handle);
           if (handle.cancelled) {
             throw new TeleDriveError('CANCELLED', 'Transfer was cancelled.');
           }
@@ -307,6 +377,10 @@ export const TransferCoordinator = {
               },
             });
 
+            if (handle.paused && !handle.cancelled) {
+              continue;
+            }
+
             await TransferNotificationManager.notify({
               operationId,
               direction: params.direction,
@@ -318,6 +392,13 @@ export const TransferCoordinator = {
           } catch (error) {
             if (handle.cancelled) {
               throw new TeleDriveError('CANCELLED', 'Transfer was cancelled.');
+            }
+            if (handle.paused) {
+              await waitWhilePaused(handle);
+              if (handle.cancelled) {
+                throw new TeleDriveError('CANCELLED', 'Transfer was cancelled.');
+              }
+              continue;
             }
             const settings = await SettingsRepository.load();
             const retryEnabled =

@@ -1,10 +1,11 @@
+import { TabBar, type TabBarItem } from '@onlymoein/liquidglass-native';
 import { router } from 'expo-router';
-import { Clock, Folder, Home, User } from 'lucide-react-native';
-import React from 'react';
+import React, { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { useAppI18n } from '@/core/i18n';
-import { TeleDriveIcons } from '../tokens';
-import { FloatingNavBar, FloatingNavItem } from './FloatingNavBar';
+import { useTeleDriveTheme } from '../tokens';
+import type { FloatingNavItem } from './FloatingNavBar';
 
 export interface TeleDriveBottomNavProps {
   activeKey: FloatingNavItem['key'];
@@ -12,63 +13,56 @@ export interface TeleDriveBottomNavProps {
 }
 
 /**
- * Shared TeleDrive 4-destination floating Liquid Glass navigation bar.
+ * Official @onlymoein/liquidglass-native floating TabBar for TeleDrive.
  * Destinations: Home, Files, Recent, Profile.
  */
 export function TeleDriveBottomNav({
   activeKey,
   onSelectDestination,
 }: TeleDriveBottomNavProps) {
-  const { t } = useAppI18n();
+  const { rtl, t } = useAppI18n();
+  const theme = useTeleDriveTheme();
 
-  const items: FloatingNavItem[] = [
-    {
-      key: 'home',
-      label: t.nav.home,
-      icon: ({ color, size, focused }) => (
-        <Home
-          size={size}
-          color={color}
-          strokeWidth={focused ? 2.15 : TeleDriveIcons.strokeWidth}
-        />
-      ),
-    },
-    {
-      key: 'files',
-      label: t.nav.files,
-      icon: ({ color, size, focused }) => (
-        <Folder
-          size={size}
-          color={color}
-          strokeWidth={focused ? 2.15 : TeleDriveIcons.strokeWidth}
-        />
-      ),
-    },
-    {
-      key: 'recent',
-      label: t.nav.recent,
-      icon: ({ color, size, focused }) => (
-        <Clock
-          size={size}
-          color={color}
-          strokeWidth={focused ? 2.15 : TeleDriveIcons.strokeWidth}
-        />
-      ),
-    },
-    {
-      key: 'profile',
-      label: t.nav.profile,
-      icon: ({ color, size, focused }) => (
-        <User
-          size={size}
-          color={color}
-          strokeWidth={focused ? 2.15 : TeleDriveIcons.strokeWidth}
-        />
-      ),
-    },
-  ];
+  const items: TabBarItem[] = useMemo(() => {
+    const base: TabBarItem[] = [
+      {
+        value: 'home',
+        label: t.nav.home,
+        icon: 'house',
+        selectedIcon: 'house.fill',
+        testID: 'nav-tab-home',
+        accessibilityLabel: t.nav.home,
+      },
+      {
+        value: 'files',
+        label: t.nav.files,
+        icon: 'internaldrive',
+        selectedIcon: 'internaldrive.fill',
+        testID: 'nav-tab-files',
+        accessibilityLabel: t.nav.files,
+      },
+      {
+        value: 'recent',
+        label: t.nav.recent,
+        icon: 'calendar',
+        selectedIcon: 'calendar',
+        testID: 'nav-tab-recent',
+        accessibilityLabel: t.nav.recent,
+      },
+      {
+        value: 'profile',
+        label: t.nav.profile,
+        icon: 'person',
+        selectedIcon: 'person.fill',
+        testID: 'nav-tab-profile',
+        accessibilityLabel: t.nav.profile,
+      },
+    ];
+    return rtl ? [...base].reverse() : base;
+  }, [rtl, t.nav.files, t.nav.home, t.nav.profile, t.nav.recent]);
 
-  const handleSelect = (key: FloatingNavItem['key']) => {
+  const handleSelect = (value: string) => {
+    const key = value as FloatingNavItem['key'];
     if (onSelectDestination) {
       onSelectDestination(key);
     }
@@ -84,10 +78,23 @@ export function TeleDriveBottomNav({
   };
 
   return (
-    <FloatingNavBar
-      items={items}
-      activeKey={activeKey}
-      onSelect={handleSelect}
-    />
+    <View pointerEvents="box-none" style={styles.container}>
+      <TabBar
+        items={items}
+        value={activeKey}
+        onValueChange={handleSelect}
+        tint={theme.accent}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+  },
+});

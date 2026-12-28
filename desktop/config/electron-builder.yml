@@ -1,0 +1,25 @@
+appId: com.teledrive.desktop
+productName: TeleDrive
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - assets/icon.png
+  - package.json
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: assets/icon.png
+  category: Utility
+win:
+  target:
+    - nsis
+    - portable
+  icon: assets/icon.png
+mac:
+  target:
+    - dmg
+  icon: assets/icon.png
+  category: public.app-category.utilities

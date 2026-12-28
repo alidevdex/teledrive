@@ -118,6 +118,31 @@ export const TELEDRIVE_SCHEMA_SQL = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_backup_records_created ON backup_records(created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS auto_upload_folders (
+    uri TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'idle',
+    synced_count INTEGER NOT NULL DEFAULT 0,
+    last_sync_at INTEGER NULL,
+    last_error TEXT NULL,
+    added_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS auto_upload_files (
+    file_uri TEXT PRIMARY KEY NOT NULL,
+    folder_uri TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    last_modified INTEGER NOT NULL,
+    sha256 TEXT NULL,
+    status TEXT NOT NULL,
+    uploaded_file_id TEXT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_auto_upload_files_folder ON auto_upload_files(folder_uri);
 `;
 
 async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> {

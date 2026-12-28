@@ -81,17 +81,8 @@ export default function TeleDriveRecentScreen() {
       );
       return;
     }
-    const fullName = fileItem.extension
-      ? `${fileItem.name}.${fileItem.extension}`
-      : fileItem.name;
     try {
       await downloadFile(fileItem.id);
-      if (settings.downloadNotifications) {
-        Alert.alert(
-          t.files.downloadCompleteTitle,
-          t.files.downloadCompleteBody(fullName),
-        );
-      }
     } catch (error) {
       Alert.alert(
         t.files.downloadFailedTitle,

@@ -1,14 +1,11 @@
 import { Href, router, useFocusEffect } from 'expo-router';
 import {
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
   FolderArchive,
   Globe,
   Info,
   Palette,
   Search,
-  Send,
+  Upload,
   User,
   X,
 } from 'lucide-react-native';
@@ -19,14 +16,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useTeleDriveState } from '@/core/AppStateProvider';
-import { formatShortDate } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
 import {
   SettingsDivider,
@@ -42,32 +36,28 @@ import {
 } from '@/ui/components';
 import {
   TeleDriveIcons,
-  TeleDriveRadii,
   TeleDriveSpacing,
   TeleDriveTypography,
   useTeleDriveTheme,
 } from '@/ui/tokens';
 
-interface SearchableSettingEntry {
+interface SettingsEntry {
   key: string;
   label: string;
-  subtitle?: string;
-  value?: string;
-  badge?: string;
   route: Href;
   icon: React.ReactNode;
   keywords: string[];
 }
 
 /**
- * TeleDrive Settings & Profile Screen (BitChord-inspired grouped cards,
- * live Settings Search, Account Card, and Cream Glass palette).
+ * TeleDrive Main Settings Screen.
+ * Clean, minimal hierarchy: each row shows only Icon + Title + Navigation indicator.
+ * All status summaries, dates, and details live inside their respective detail screens.
  */
 export default function TeleDriveProfileScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTeleDriveTheme();
-  const { rtl, t } = useAppI18n();
-  const { account, settings } = useTeleDriveState();
+  const { isArabic, rtl, t } = useAppI18n();
   const [searchQuery, setSearchQuery] = useState('');
 
   const navigatingRef = useRef(false);
@@ -95,29 +85,14 @@ export default function TeleDriveProfileScreen() {
     }, 600);
   }, []);
 
-  const Chevron = rtl ? ChevronLeft : ChevronRight;
-  const themeLabel =
-    settings.themeMode === 'light'
-      ? t.profile.lightLabel
-      : settings.themeMode === 'system'
-        ? t.profile.systemLabel
-        : t.profile.darkLabel;
-  const langLabel =
-    settings.language === 'ar'
-      ? t.profile.langAr
-      : settings.language === 'en'
-        ? t.profile.langEn
-        : t.profile.langSystem;
-
-  const searchableEntries: SearchableSettingEntry[] = useMemo(
+  const entries: SettingsEntry[] = useMemo(
     () => [
       {
-        key: 'telegram',
-        label: t.profile.accountSettings,
-        value: account.connected ? t.profile.connected : t.profile.notSignedIn,
+        key: 'account',
+        label: isArabic ? 'الحساب' : 'Account',
         route: '/settings/telegram',
         icon: (
-          <Send
+          <User
             size={20}
             color={theme.accent}
             strokeWidth={TeleDriveIcons.strokeWidth}
@@ -126,28 +101,33 @@ export default function TeleDriveProfileScreen() {
         keywords: ['telegram', 'account', 'channel', 'session', 'تيليجرام', 'حساب', 'قناة'],
       },
       {
-        key: 'transfers',
-        label: t.profile.uploadAndDownload,
-        value: t.profile.transfersSummary(
-          settings.wifiOnlyUploads,
-          settings.wifiOnlyDownloads,
-        ),
+        key: 'upload',
+        label: isArabic ? 'الرفع' : 'Upload',
         route: '/settings/transfers',
         icon: (
-          <ArrowUpDown
+          <Upload
             size={20}
             color={theme.accent}
             strokeWidth={TeleDriveIcons.strokeWidth}
           />
         ),
-        keywords: ['wifi', 'upload', 'download', 'retry', 'background', 'notification', 'نقل', 'رفع', 'تنزيل', 'واي فاي', 'إشعارات'],
+        keywords: [
+          'upload',
+          'auto',
+          'folder',
+          'wifi',
+          'retry',
+          'background',
+          'notification',
+          'رفع',
+          'تلقائي',
+          'مجلد',
+          'إشعارات',
+        ],
       },
       {
         key: 'backup',
         label: t.profile.backupAndRestore,
-        value: settings.lastBackupAt
-          ? formatShortDate(settings.lastBackupAt)
-          : t.profile.backupSummaryNever,
         route: '/settings/backup',
         icon: (
           <FolderArchive
@@ -156,14 +136,11 @@ export default function TeleDriveProfileScreen() {
             strokeWidth={TeleDriveIcons.strokeWidth}
           />
         ),
-        keywords: ['backup', 'restore', 'recovery', 'tdbackup', 'export', 'نسخ', 'احتياطي', 'استعادة', 'استرداد'],
+        keywords: ['backup', 'restore', 'recovery', 'tdbackup', 'نسخ', 'احتياطي', 'استعادة'],
       },
       {
-        key: 'proxy',
-        label: t.profile.proxyAndNetwork,
-        value: settings.proxyEnabled
-          ? t.profile.proxySummary(settings.proxyType)
-          : t.profile.directSummary,
+        key: 'network',
+        label: isArabic ? 'الشبكة والبروكسي' : 'Network & Proxy',
         route: '/settings/proxy',
         icon: (
           <Globe
@@ -172,12 +149,11 @@ export default function TeleDriveProfileScreen() {
             strokeWidth={TeleDriveIcons.strokeWidth}
           />
         ),
-        keywords: ['proxy', 'socks5', 'http', 'mtproto', 'network', 'host', 'port', 'بروكسي', 'شبكة'],
+        keywords: ['proxy', 'socks5', 'http', 'mtproto', 'network', 'بروكسي', 'شبكة'],
       },
       {
         key: 'appearance',
         label: t.profile.appearanceAndLanguage,
-        value: `${themeLabel} · ${langLabel}`,
         route: '/settings/appearance',
         icon: (
           <Palette
@@ -190,7 +166,7 @@ export default function TeleDriveProfileScreen() {
       },
       {
         key: 'about',
-        label: t.profile.aboutTeleDrive,
+        label: isArabic ? 'حول التطبيق' : 'About App',
         route: '/settings/about',
         icon: (
           <Info
@@ -199,34 +175,22 @@ export default function TeleDriveProfileScreen() {
             strokeWidth={TeleDriveIcons.strokeWidth}
           />
         ),
-        keywords: ['about', 'version', 'license', 'tour', 'onboarding', 'حول', 'ترخيص', 'جولة'],
+        keywords: ['about', 'version', 'github', 'developer', 'حول', 'الإصدار'],
       },
     ],
-    [
-      account.connected,
-      langLabel,
-      settings.lastBackupAt,
-      settings.proxyEnabled,
-      settings.proxyType,
-      settings.wifiOnlyDownloads,
-      settings.wifiOnlyUploads,
-      t,
-      theme.accent,
-      themeLabel,
-    ],
+    [isArabic, t.profile.appearanceAndLanguage, t.profile.backupAndRestore, theme.accent],
   );
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const isSearching = trimmedQuery.length > 0;
-  const searchMatches = useMemo(() => {
-    if (!isSearching) return [];
-    return searchableEntries.filter(
+  const visibleEntries = useMemo(() => {
+    if (!isSearching) return entries;
+    return entries.filter(
       (entry) =>
         entry.label.toLowerCase().includes(trimmedQuery) ||
-        (entry.value?.toLowerCase().includes(trimmedQuery) ?? false) ||
         entry.keywords.some((kw) => kw.toLowerCase().includes(trimmedQuery)),
     );
-  }, [isSearching, searchableEntries, trimmedQuery]);
+  }, [entries, isSearching, trimmedQuery]);
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
@@ -252,7 +216,6 @@ export default function TeleDriveProfileScreen() {
             <View style={styles.responsiveColumn}>
               <SettingsPageTitle title={t.profile.title} />
 
-              {/* BitChord-style in-settings search field */}
               <View
                 style={[
                   styles.searchBox,
@@ -302,186 +265,23 @@ export default function TeleDriveProfileScreen() {
                 ) : null}
               </View>
 
-              {isSearching ? (
-                searchMatches.length > 0 ? (
-                  <SettingsGroup>
-                    {searchMatches.map((entry, idx) => (
-                      <React.Fragment key={entry.key}>
-                        {idx > 0 ? <SettingsDivider insetWithIcon /> : null}
-                        <SettingsNavigationRow
-                          icon={entry.icon}
-                          label={entry.label}
-                          value={entry.value}
-                          badge={entry.badge}
-                          onPress={() => navigateTo(entry.route)}
-                        />
-                      </React.Fragment>
-                    ))}
-                  </SettingsGroup>
-                ) : (
-                  <SettingsGroup>
-                    <SettingsRow label={t.profile.noMatchingSettings} />
-                  </SettingsGroup>
-                )
-              ) : (
-                <>
-                  {/* Compact Account Card */}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t.profile.telegramAccount}
-                    onPress={() =>
-                      navigateTo(account.connected ? '/settings/telegram' : '/auth')
-                    }
-                    style={({ pressed }) => [
-                      styles.accountHeader,
-                      {
-                        flexDirection: rtl ? 'row-reverse' : 'row',
-                        backgroundColor: pressed ? theme.surfaceElevated : theme.surface,
-                        borderColor: theme.isDark ? 'transparent' : theme.borderSubtle,
-                        borderWidth: theme.isDark ? 0 : StyleSheet.hairlineWidth,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.avatar,
-                        {
-                          backgroundColor: theme.accentTint,
-                          borderColor: theme.borderAccent,
-                        },
-                      ]}
-                    >
-                      <User
-                        size={20}
-                        color={theme.accent}
-                        strokeWidth={TeleDriveIcons.strokeWidth}
+              {visibleEntries.length > 0 ? (
+                <SettingsGroup>
+                  {visibleEntries.map((entry, idx) => (
+                    <React.Fragment key={entry.key}>
+                      {idx > 0 ? <SettingsDivider insetWithIcon /> : null}
+                      <SettingsNavigationRow
+                        icon={entry.icon}
+                        label={entry.label}
+                        onPress={() => navigateTo(entry.route)}
                       />
-                    </View>
-                    <View style={styles.accountTextWrap}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountLabel,
-                          { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' },
-                        ]}
-                      >
-                        {account.connected
-                          ? account.displayName ?? t.profile.telegramAccount
-                          : t.profile.telegramAccount}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountStatus,
-                          { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' },
-                        ]}
-                      >
-                        {account.connected ? t.profile.connected : t.profile.notSignedIn}
-                      </Text>
-                    </View>
-                    <Chevron
-                      size={17}
-                      color={theme.textMuted}
-                      strokeWidth={TeleDriveIcons.strokeWidth}
-                    />
-                  </Pressable>
-
-                  <SettingsGroup title={t.profile.sectionAccount}>
-                    <SettingsNavigationRow
-                      icon={
-                        <Send
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.accountSettings}
-                      value={account.connected ? t.profile.connected : t.profile.notSignedIn}
-                      onPress={() => navigateTo('/settings/telegram')}
-                    />
-                  </SettingsGroup>
-
-                  <SettingsGroup title={t.profile.sectionDataStorage}>
-                    <SettingsNavigationRow
-                      icon={
-                        <ArrowUpDown
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.uploadAndDownload}
-                      value={t.profile.transfersSummary(
-                        settings.wifiOnlyUploads,
-                        settings.wifiOnlyDownloads,
-                      )}
-                      onPress={() => navigateTo('/settings/transfers')}
-                    />
-                    <SettingsDivider insetWithIcon />
-                    <SettingsNavigationRow
-                      icon={
-                        <FolderArchive
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.backupAndRestore}
-                      value={
-                        settings.lastBackupAt
-                          ? formatShortDate(settings.lastBackupAt)
-                          : t.profile.backupSummaryNever
-                      }
-                      onPress={() => navigateTo('/settings/backup')}
-                    />
-                    <SettingsDivider insetWithIcon />
-                    <SettingsNavigationRow
-                      icon={
-                        <Globe
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.proxyAndNetwork}
-                      value={
-                        settings.proxyEnabled
-                          ? t.profile.proxySummary(settings.proxyType)
-                          : t.profile.directSummary
-                      }
-                      onPress={() => navigateTo('/settings/proxy')}
-                    />
-                  </SettingsGroup>
-
-                  <SettingsGroup title={t.profile.sectionPreferences}>
-                    <SettingsNavigationRow
-                      icon={
-                        <Palette
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.appearanceAndLanguage}
-                      value={`${themeLabel} · ${langLabel}`}
-                      onPress={() => navigateTo('/settings/appearance')}
-                    />
-                  </SettingsGroup>
-
-                  <SettingsGroup title={t.profile.sectionApplication}>
-                    <SettingsNavigationRow
-                      icon={
-                        <Info
-                          size={20}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      }
-                      label={t.profile.aboutTeleDrive}
-                      onPress={() => navigateTo('/settings/about')}
-                    />
-                  </SettingsGroup>
-                </>
+                    </React.Fragment>
+                  ))}
+                </SettingsGroup>
+              ) : (
+                <SettingsGroup>
+                  <SettingsRow label={t.profile.noMatchingSettings} />
+                </SettingsGroup>
               )}
             </View>
           </ScrollView>
@@ -498,27 +298,28 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  flex: {
-    flex: 1,
-  },
   backdrop: {
     flex: 1,
   },
+  flex: {
+    flex: 1,
+  },
   scrollContent: {
-    paddingHorizontal: TeleDriveSpacing.md,
+    flexGrow: 1,
   },
   responsiveColumn: {
     width: '100%',
     maxWidth: 680,
     alignSelf: 'center',
-    gap: TeleDriveSpacing.md,
+    gap: TeleDriveSpacing.lg,
   },
   searchBox: {
-    height: 44,
+    marginHorizontal: 16,
+    height: 40,
     borderRadius: 12,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
@@ -527,32 +328,5 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 4,
-  },
-  accountHeader: {
-    alignItems: 'center',
-    gap: TeleDriveSpacing.sm,
-    paddingHorizontal: TeleDriveSpacing.md,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: TeleDriveRadii.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  accountTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  accountLabel: {
-    ...TeleDriveTypography.headline,
-    writingDirection: 'auto',
-  },
-  accountStatus: {
-    ...TeleDriveTypography.caption,
-    writingDirection: 'auto',
   },
 });

@@ -1,3 +1,4 @@
+import { Backdrop } from '@onlymoein/liquidglass-native';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { ArrowDown } from 'lucide-react-native';
@@ -5,6 +6,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -125,7 +127,14 @@ export function UpdatePromptModal() {
         if (canDismiss) closeDialog();
       }}
     >
-      <View style={[styles.scrim, { backgroundColor: theme.glassScrim }]}>
+      <View style={styles.scrim}>
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => {
@@ -134,14 +143,8 @@ export function UpdatePromptModal() {
         />
         <LiquidGlassSurface
           variant="elevated"
-          radius={TeleDriveRadii.md}
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.borderSubtle,
-            },
-          ]}
+          radius={TeleDriveRadii.xl}
+          style={styles.card}
         >
           <View style={styles.body}>
             <View style={styles.iconBadgeWrap}>

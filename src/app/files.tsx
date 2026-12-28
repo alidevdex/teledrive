@@ -99,17 +99,8 @@ export default function TeleDriveFilesScreen() {
       promptSignInForDownload();
       return;
     }
-    const fullName = fileItem.extension
-      ? `${fileItem.name}.${fileItem.extension}`
-      : fileItem.name;
     try {
       await downloadFile(fileItem.id);
-      if (settings.downloadNotifications) {
-        Alert.alert(
-          t.files.downloadCompleteTitle,
-          t.files.downloadCompleteBody(fullName),
-        );
-      }
     } catch (error) {
       Alert.alert(
         t.files.downloadFailedTitle,
@@ -130,23 +121,16 @@ export default function TeleDriveFilesScreen() {
     setSelectedIds([]);
     if (fileIds.length === 0) return;
 
-    let downloadedCount = 0;
     let lastError: string | null = null;
     for (const id of fileIds) {
       try {
         await downloadFile(id);
-        downloadedCount += 1;
       } catch (error) {
         lastError =
           error instanceof Error ? error.message : t.files.downloadFailedTitle;
       }
     }
-    if (downloadedCount > 0 && settings.downloadNotifications) {
-      Alert.alert(
-        t.files.downloadCompleteTitle,
-        t.files.downloadCount(downloadedCount),
-      );
-    } else if (lastError) {
+    if (lastError) {
       Alert.alert(t.files.downloadFailedTitle, lastError);
     }
   };

@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppStateProvider, useTeleDriveState } from '@/core/AppStateProvider';
 import { ProductTourOverlay } from '@/features/onboarding/ProductTourOverlay';
 import { UpdatePromptModal } from '@/features/updates/UpdatePromptModal';
-import { TeleDriveCinematicSplash, TransferProgressBanner } from '@/ui/components';
+import { TeleDriveCinematicSplash } from '@/ui/components';
 import { useTeleDriveTheme } from '@/ui/tokens';
 import {
   startUpdateManagerMonitors,
@@ -33,7 +33,7 @@ function ThemedRoot() {
           startupCheckedRef.current = true;
           UpdateManager.checkForUpdates({
             silent: true,
-            openDialogIfAvailable: false,
+            openDialogIfAvailable: true,
             respectCooldown: true,
           }).catch(() => {});
         }
@@ -93,7 +93,6 @@ function ThemedRoot() {
         <Stack.Screen name="settings/about" />
       </Stack>
       <ProductTourOverlay />
-      <TransferProgressBanner />
       <UpdatePromptModal />
       <TeleDriveCinematicSplash
         visible={showSplash}

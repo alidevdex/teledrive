@@ -1,12 +1,15 @@
+import {
+  Backdrop,
+  Button,
+  Slider,
+  Switch,
+} from '@onlymoein/liquidglass-native';
 import { router } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
-  Animated,
   KeyboardAvoidingView,
-  LayoutChangeEvent,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -44,11 +47,6 @@ import {
  */
 
 const SETTINGS_MAX_WIDTH = 680;
-const SWITCH_TRACK_WIDTH = 54;
-const SWITCH_TRACK_HEIGHT = 28;
-const SWITCH_THUMB_WIDTH = 32;
-const SWITCH_THUMB_HEIGHT = 24;
-const SWITCH_PADDING = 2;
 
 export function SettingsPageTitle({ title }: { title: string }) {
   const { rtl } = useAppI18n();
@@ -338,79 +336,16 @@ export function SettingsSwitch({
   disabled?: boolean;
   accessibilityLabel?: string;
 }) {
-  const { rtl } = useAppI18n();
   const theme = useTeleDriveTheme();
-  const [pressed, setPressed] = useState(false);
-
-  const travel = SWITCH_TRACK_WIDTH - SWITCH_THUMB_WIDTH - SWITCH_PADDING * 2;
-  const [animPos] = useState(() => new Animated.Value(value ? 1 : 0));
-  const [animStretch] = useState(() => new Animated.Value(1));
-
-  useEffect(() => {
-    Animated.spring(animPos, {
-      toValue: value ? 1 : 0,
-      damping: 18,
-      stiffness: 420,
-      mass: 0.85,
-      useNativeDriver: true,
-    }).start();
-  }, [value, animPos]);
-
-  useEffect(() => {
-    Animated.spring(animStretch, {
-      toValue: pressed ? 1.14 : 1,
-      damping: 16,
-      stiffness: 500,
-      mass: 0.7,
-      useNativeDriver: true,
-    }).start();
-  }, [pressed, animStretch]);
-
-  const translateX = animPos.interpolate({
-    inputRange: [0, 1],
-    outputRange: rtl ? [travel, 0] : [0, travel],
-  });
-
-  const trackColor = value
-    ? theme.accent
-    : theme.isDark
-      ? 'rgba(242, 232, 213, 0.14)'
-      : 'rgba(24, 24, 22, 0.14)';
-
-  const thumbColor = value
-    ? theme.onAccent
-    : theme.isDark
-      ? '#E5DDCF'
-      : '#FFFFFF';
 
   return (
-    <Pressable
+    <Switch
+      checked={value}
+      onCheckedChange={onValueChange}
       disabled={disabled}
-      accessibilityRole="switch"
+      tint={theme.accent}
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked: value, disabled }}
-      hitSlop={8}
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
-      onPress={() => onValueChange(!value)}
-      style={[
-        styles.switchTrack,
-        {
-          backgroundColor: trackColor,
-          opacity: disabled ? 0.45 : 1,
-        },
-      ]}
-    >
-      <Animated.View
-        style={[
-          styles.switchThumb,
-          {
-            backgroundColor: thumbColor,
-            transform: [{ translateX }, { scaleX: animStretch }],
-          },
-        ]}
-      />
-    </Pressable>
+    />
   );
 }
 
@@ -614,49 +549,6 @@ export function SettingsSlider({
 }) {
   const { rtl } = useAppI18n();
   const theme = useTeleDriveTheme();
-  const [trackWidth, setTrackWidth] = useState(0);
-
-  const clampedRatio =
-    maximumValue > minimumValue
-      ? Math.min(1, Math.max(0, (value - minimumValue) / (maximumValue - minimumValue)))
-      : 0;
-
-  const commitFromRatio = (ratio: number) => {
-    const raw = minimumValue + Math.min(1, Math.max(0, ratio)) * (maximumValue - minimumValue);
-    const snapped = Math.round(raw / step) * step;
-    const bounded = Math.min(maximumValue, Math.max(minimumValue, snapped));
-    onValueChange(bounded);
-  };
-
-  const panResponder = React.useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => trackWidth > 0,
-        onMoveShouldSetPanResponder: () => trackWidth > 0,
-        onPanResponderGrant: (evt) => {
-          if (trackWidth <= 0) return;
-          const x = evt.nativeEvent.locationX;
-          const ratio = rtl ? 1 - x / trackWidth : x / trackWidth;
-          commitFromRatio(ratio);
-        },
-        onPanResponderMove: (evt) => {
-          if (trackWidth <= 0) return;
-          const x = evt.nativeEvent.locationX;
-          const ratio = rtl ? 1 - x / trackWidth : x / trackWidth;
-          commitFromRatio(ratio);
-        },
-      }),
-    [trackWidth, rtl, minimumValue, maximumValue, step],
-  );
-
-  const handleLayout = (e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && w !== trackWidth) {
-      setTrackWidth(w);
-    }
-  };
-
-  const fillWidth = trackWidth * clampedRatio;
 
   return (
     <View style={styles.sliderWrap}>
@@ -687,36 +579,16 @@ export function SettingsSlider({
         </Text>
       </View>
 
-      <View
-        onLayout={handleLayout}
-        style={[styles.sliderHitArea, icon ? { marginStart: 36 } : undefined]}
-        {...panResponder.panHandlers}
-      >
-        <View style={[styles.sliderTrack, { backgroundColor: theme.surfaceMuted }]}>
-          <View
-            style={[
-              styles.sliderFill,
-              {
-                width: fillWidth,
-                backgroundColor: theme.accent,
-                alignSelf: rtl ? 'flex-end' : 'flex-start',
-              },
-            ]}
-          />
-        </View>
-        {trackWidth > 0 ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.sliderThumb,
-              {
-                backgroundColor: theme.accent,
-                borderColor: theme.onAccent,
-                left: rtl ? Math.max(0, trackWidth - fillWidth - 9) : Math.max(0, fillWidth - 9),
-              },
-            ]}
-          />
-        ) : null}
+      <View style={[styles.sliderHitArea, icon ? { marginStart: 36 } : undefined]}>
+        <Slider
+          value={value}
+          onValueChange={onValueChange}
+          min={minimumValue}
+          max={maximumValue}
+          step={step}
+          tint={theme.accent}
+          accessibilityLabel={label}
+        />
       </View>
     </View>
   );
@@ -760,6 +632,21 @@ export function SettingsActionButton({
   }
 
   const isPrimary = variant === 'primary';
+  if (!icon) {
+    return (
+      <View style={styles.glassBtnWrap}>
+        <Button
+          label={label}
+          variant={isPrimary ? 'filled' : 'glass'}
+          size="large"
+          tint={isPrimary ? theme.accent : undefined}
+          disabled={disabled}
+          onPress={onPress}
+        />
+      </View>
+    );
+  }
+
   return (
     <Pressable
       disabled={disabled}
@@ -767,25 +654,30 @@ export function SettingsActionButton({
       accessibilityState={{ disabled }}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.actionBtn,
-        {
-          backgroundColor: isPrimary ? theme.accent : theme.surface,
-          borderColor: isPrimary ? theme.accent : theme.borderSubtle,
-          borderWidth: isPrimary ? 0 : 1,
-          flexDirection: rtl ? 'row-reverse' : 'row',
-          opacity: disabled ? 0.45 : pressed ? 0.82 : 1,
-        },
+        { opacity: disabled ? 0.45 : pressed ? 0.86 : 1 },
       ]}
     >
-      {icon ? icon : null}
-      <Text
+      <LiquidGlassSurface
+        variant={isPrimary ? 'cream' : 'regular'}
+        radius={TeleDriveRadii.md}
+        interactive
         style={[
-          styles.actionBtnText,
-          { color: isPrimary ? theme.onAccent : theme.textPrimary },
+          styles.actionBtn,
+          {
+            flexDirection: rtl ? 'row-reverse' : 'row',
+          },
         ]}
       >
-        {label}
-      </Text>
+        {icon}
+        <Text
+          style={[
+            styles.actionBtnText,
+            { color: isPrimary ? theme.onAccent : theme.textPrimary },
+          ]}
+        >
+          {label}
+        </Text>
+      </LiquidGlassSurface>
     </Pressable>
   );
 }
@@ -816,7 +708,7 @@ export interface SettingsDialogAction {
 }
 
 /**
- * BitChord iOS-inspired frosted centered alert dialog with stacked hairline actions.
+ * Centered Liquid Glass alert dialog with an Android Backdrop sibling.
  */
 export function SettingsDialog({
   visible,
@@ -841,15 +733,21 @@ export function SettingsDialog({
       statusBarTranslucent
       onRequestClose={onDismiss}
     >
-      <View style={[styles.dialogBackdrop, { backgroundColor: theme.glassScrim }]}>
+      <View style={styles.dialogBackdrop}>
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
         <LiquidGlassSurface
           variant="elevated"
-          radius={14}
+          radius={20}
           style={[
             styles.dialogCard,
             TeleDriveElevation.sheet,
-            { backgroundColor: theme.glassElevated },
           ]}
         >
           <View style={styles.dialogHeader}>
@@ -1071,23 +969,6 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
   },
-  switchTrack: {
-    width: SWITCH_TRACK_WIDTH,
-    height: SWITCH_TRACK_HEIGHT,
-    borderRadius: TeleDriveRadii.pill,
-    padding: SWITCH_PADDING,
-    justifyContent: 'center',
-  },
-  switchThumb: {
-    width: SWITCH_THUMB_WIDTH,
-    height: SWITCH_THUMB_HEIGHT,
-    borderRadius: TeleDriveRadii.pill,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2.5,
-    elevation: 2,
-  },
   segmentWrap: {
     padding: TeleDriveSpacing.sm,
   },
@@ -1200,5 +1081,9 @@ const styles = StyleSheet.create({
   bannerText: {
     ...TeleDriveTypography.caption,
     writingDirection: 'auto',
+  },
+  glassBtnWrap: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
   },
 });

@@ -1,5 +1,6 @@
 package expo.modules.teledrivetdlib
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -14,6 +15,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
@@ -115,12 +117,29 @@ class TeleDriveTdlibModule : Module() {
     private val clientInitLock = Any()
     private val authInitLock = Any()
     private var moduleInstance: TeleDriveTdlibModule? = null
+    private const val REQ_PICK_AUTO_UPLOAD_FOLDER = 49102
+    @Volatile private var pendingFolderPick: CompletableFuture<Map<String, Any?>?>? = null
+
+    fun emitAutoUploadTrigger(source: String) {
+      try {
+        moduleInstance?.sendEvent(
+          "onAutoUploadTrigger",
+          mapOf("source" to source, "timestamp" to System.currentTimeMillis().toDouble())
+        )
+      } catch (_: Throwable) {
+      }
+    }
   }
 
   override fun definition() = ModuleDefinition {
     Name("TeleDriveTdlib")
 
-    Events("onAuthStateChanged", "onTransferProgress", "onTransferNotificationAction")
+    Events(
+      "onAuthStateChanged",
+      "onTransferProgress",
+      "onTransferNotificationAction",
+      "onAutoUploadTrigger"
+    )
 
     OnCreate {
       moduleInstance = this@TeleDriveTdlibModule
@@ -129,6 +148,46 @@ class TeleDriveTdlibModule : Module() {
     OnDestroy {
       if (moduleInstance === this@TeleDriveTdlibModule) {
         moduleInstance = null
+      }
+    }
+
+    OnActivityResult { _, payload ->
+      if (payload.requestCode != REQ_PICK_AUTO_UPLOAD_FOLDER) return@OnActivityResult
+      val future = pendingFolderPick ?: return@OnActivityResult
+      pendingFolderPick = null
+      if (payload.resultCode != Activity.RESULT_OK) {
+        future.complete(null)
+        return@OnActivityResult
+      }
+      val treeUri = payload.data?.data
+      if (treeUri == null) {
+        future.complete(null)
+        return@OnActivityResult
+      }
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        future.complete(null)
+        return@OnActivityResult
+      }
+      try {
+        val takeFlags = (payload.data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION
+        ctx.contentResolver.takePersistableUriPermission(
+          treeUri,
+          if (takeFlags != 0) takeFlags else Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        val doc = DocumentFile.fromTreeUri(ctx, treeUri)
+        val displayName = doc?.name?.takeIf { it.isNotBlank() }
+          ?: treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
+          ?: "Selected Folder"
+        future.complete(
+          mapOf(
+            "uri" to treeUri.toString(),
+            "name" to displayName,
+            "grantedAt" to System.currentTimeMillis().toDouble()
+          )
+        )
+      } catch (t: Throwable) {
+        future.completeExceptionally(t)
       }
     }
 
@@ -594,6 +653,8 @@ class TeleDriveTdlibModule : Module() {
       val statusText = (payload["statusText"] as? String).orEmpty()
       val canRetry = (payload["canRetry"] as? Boolean) ?: false
       val canCancel = (payload["canCancel"] as? Boolean) ?: false
+      val canPause = (payload["canPause"] as? Boolean) ?: false
+      val canResume = (payload["canResume"] as? Boolean) ?: false
 
       TeleDriveTransferNotifier.showOrUpdate(
         context = ctx,
@@ -606,6 +667,8 @@ class TeleDriveTdlibModule : Module() {
         statusText = statusText,
         canRetry = canRetry,
         canCancel = canCancel,
+        canPause = canPause,
+        canResume = canResume,
       )
     }
 
@@ -737,6 +800,125 @@ class TeleDriveTdlibModule : Module() {
       }
       ctx.startActivity(chooser)
       true
+    }
+
+    AsyncFunction("pickAutoUploadFolder") {
+      val activity = appContext.currentActivity
+        ?: throw IllegalStateException("Foreground activity required to pick a folder")
+      val future = CompletableFuture<Map<String, Any?>?>()
+      pendingFolderPick?.cancel(true)
+      pendingFolderPick = future
+
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+        addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        )
+      }
+      activity.startActivityForResult(intent, REQ_PICK_AUTO_UPLOAD_FOLDER)
+      try {
+        future.get(5, TimeUnit.MINUTES)
+      } catch (_: Throwable) {
+        pendingFolderPick = null
+        null
+      }
+    }
+
+    AsyncFunction("listPersistedFolderPermissions") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction emptyList<String>()
+      ctx.contentResolver.persistedUriPermissions
+        .filter { it.isReadPermission }
+        .map { it.uri.toString() }
+    }
+
+    AsyncFunction("releasePersistedFolderPermission") { treeUri: String ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction false
+      try {
+        ctx.contentResolver.releasePersistableUriPermission(
+          Uri.parse(treeUri),
+          Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        true
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
+    AsyncFunction("scanDocumentTreeFiles") { treeUri: String ->
+      val ctx = appContext.reactContext
+        ?: return@AsyncFunction mapOf("permissionRevoked" to false, "files" to emptyList<Map<String, Any?>>())
+      val uri = Uri.parse(treeUri)
+      val hasPersisted = ctx.contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && it.uri == uri
+      }
+      val root = try {
+        DocumentFile.fromTreeUri(ctx, uri)
+      } catch (_: Throwable) {
+        null
+      }
+      if (!hasPersisted || root == null || !root.exists() || !root.canRead()) {
+        return@AsyncFunction mapOf(
+          "permissionRevoked" to true,
+          "files" to emptyList<Map<String, Any?>>()
+        )
+      }
+
+      val results = mutableListOf<Map<String, Any?>>()
+      fun walk(dir: DocumentFile, prefix: String) {
+        for (child in dir.listFiles()) {
+          val childName = child.name ?: continue
+          if (childName.startsWith(".")) continue
+          if (child.isDirectory) {
+            walk(child, if (prefix.isEmpty()) childName else "$prefix/$childName")
+          } else if (child.isFile && child.canRead()) {
+            val size = child.length()
+            if (size <= 0L) continue
+            results.add(
+              mapOf(
+                "uri" to child.uri.toString(),
+                "name" to childName,
+                "sizeBytes" to size.toDouble(),
+                "lastModified" to child.lastModified().toDouble(),
+                "mimeType" to (child.type ?: "application/octet-stream"),
+                "relativePath" to if (prefix.isEmpty()) childName else "$prefix/$childName"
+              )
+            )
+          }
+        }
+      }
+      walk(root, "")
+      mapOf(
+        "permissionRevoked" to false,
+        "files" to results
+      )
+    }
+
+    AsyncFunction("stageContentUriToCache") { contentUri: String, destPath: String ->
+      val ctx = appContext.reactContext
+        ?: throw IllegalStateException("React context unavailable")
+      val cleanDest = Uri.decode(destPath.removePrefix("file://").trim())
+      val destFile = File(cleanDest)
+      destFile.parentFile?.mkdirs()
+      val tempDest = File(destFile.parentFile, "${destFile.name}.tmp")
+      try {
+        ctx.contentResolver.openInputStream(Uri.parse(contentUri))?.use { input ->
+          FileOutputStream(tempDest).use { out ->
+            input.copyTo(out, 64 * 1024)
+          }
+        } ?: throw IllegalStateException("Could not open selected file URI")
+        if (destFile.exists()) destFile.delete()
+        check(tempDest.renameTo(destFile)) { "Failed to stage file into cache" }
+        destFile.absolutePath
+      } catch (t: Throwable) {
+        tempDest.delete()
+        throw t
+      }
+    }
+
+    AsyncFunction("scheduleAutoUploadWork") { enabled: Boolean, wifiOnly: Boolean ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction false
+      TeleDriveAutoUploadWorker.schedule(ctx, enabled, wifiOnly)
     }
 
     AsyncFunction("configureProxy") { enabled: Boolean, proxyType: String, host: String, port: Int, secret: String ->

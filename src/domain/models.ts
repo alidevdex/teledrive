@@ -100,6 +100,7 @@ export interface TeleDriveSettings {
   autoRetryUploads: boolean;
   backgroundUploads: boolean;
   uploadNotifications: boolean;
+  autoUploadEnabled: boolean;
   wifiOnlyDownloads: boolean;
   autoRetryDownloads: boolean;
   backgroundDownloads: boolean;
@@ -126,6 +127,7 @@ export const DEFAULT_TELEDRIVE_SETTINGS: TeleDriveSettings = {
   autoRetryUploads: true,
   backgroundUploads: true,
   uploadNotifications: true,
+  autoUploadEnabled: false,
   wifiOnlyDownloads: false,
   autoRetryDownloads: true,
   backgroundDownloads: true,

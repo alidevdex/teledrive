@@ -31,7 +31,7 @@ export interface TransferProgressEvent {
 }
 
 export interface TransferNotificationActionEvent {
-  action: 'cancel' | 'retry';
+  action: 'pause' | 'resume' | 'cancel' | 'retry';
   operationId: string;
   direction: 'upload' | 'download';
 }
@@ -93,6 +93,8 @@ interface NativeTeleDriveTdlib {
     statusText: string;
     canRetry: boolean;
     canCancel: boolean;
+    canPause?: boolean;
+    canResume?: boolean;
   }): Promise<boolean>;
   cancelTransferNotification(operationId: string): Promise<boolean>;
   setBackgroundTransferService(
@@ -107,6 +109,26 @@ interface NativeTeleDriveTdlib {
   ): Promise<string>;
   openLocalFile(filePath: string, mimeType: string): Promise<boolean>;
   shareLocalFile(filePath: string, mimeType: string): Promise<boolean>;
+  pickAutoUploadFolder(): Promise<{
+    uri: string;
+    name: string;
+    grantedAt: number;
+  } | null>;
+  listPersistedFolderPermissions(): Promise<string[]>;
+  releasePersistedFolderPermission(treeUri: string): Promise<boolean>;
+  scanDocumentTreeFiles(treeUri: string): Promise<{
+    permissionRevoked: boolean;
+    files: {
+      uri: string;
+      name: string;
+      sizeBytes: number;
+      lastModified: number;
+      mimeType: string;
+      relativePath: string;
+    }[];
+  }>;
+  stageContentUriToCache(contentUri: string, destPath: string): Promise<string>;
+  scheduleAutoUploadWork(enabled: boolean, wifiOnly: boolean): Promise<boolean>;
 }
 
 const nativeTdlib =
@@ -299,6 +321,8 @@ export const TelegramClient = {
     statusText: string;
     canRetry: boolean;
     canCancel: boolean;
+    canPause?: boolean;
+    canResume?: boolean;
   }): Promise<boolean> {
     if (!nativeTdlib?.showTransferNotification) return false;
     return nativeTdlib.showTransferNotification(payload);
@@ -337,6 +361,70 @@ export const TelegramClient = {
   async shareLocalFile(filePath: string, mimeType = ''): Promise<boolean> {
     if (!nativeTdlib?.shareLocalFile) return false;
     return nativeTdlib.shareLocalFile(filePath, mimeType);
+  },
+
+  async pickAutoUploadFolder(): Promise<{
+    uri: string;
+    name: string;
+    grantedAt: number;
+  } | null> {
+    if (!nativeTdlib?.pickAutoUploadFolder) return null;
+    return nativeTdlib.pickAutoUploadFolder();
+  },
+
+  async listPersistedFolderPermissions(): Promise<string[]> {
+    if (!nativeTdlib?.listPersistedFolderPermissions) return [];
+    return nativeTdlib.listPersistedFolderPermissions();
+  },
+
+  async releasePersistedFolderPermission(treeUri: string): Promise<boolean> {
+    if (!nativeTdlib?.releasePersistedFolderPermission) return false;
+    return nativeTdlib.releasePersistedFolderPermission(treeUri);
+  },
+
+  async scanDocumentTreeFiles(treeUri: string): Promise<{
+    permissionRevoked: boolean;
+    files: {
+      uri: string;
+      name: string;
+      sizeBytes: number;
+      lastModified: number;
+      mimeType: string;
+      relativePath: string;
+    }[];
+  }> {
+    if (!nativeTdlib?.scanDocumentTreeFiles) {
+      return { permissionRevoked: false, files: [] };
+    }
+    return nativeTdlib.scanDocumentTreeFiles(treeUri);
+  },
+
+  async stageContentUriToCache(
+    contentUri: string,
+    destPath: string,
+  ): Promise<string> {
+    if (!nativeTdlib?.stageContentUriToCache) {
+      return contentUri;
+    }
+    return nativeTdlib.stageContentUriToCache(contentUri, destPath);
+  },
+
+  async scheduleAutoUploadWork(
+    enabled: boolean,
+    wifiOnly: boolean,
+  ): Promise<boolean> {
+    if (!nativeTdlib?.scheduleAutoUploadWork) return false;
+    return nativeTdlib.scheduleAutoUploadWork(enabled, wifiOnly);
+  },
+
+  addAutoUploadTriggerListener(
+    listener: (event: { source: string; timestamp: number }) => void,
+  ): () => void {
+    if (!nativeTdlib || typeof nativeTdlib.addListener !== 'function') {
+      return () => {};
+    }
+    const sub = nativeTdlib.addListener('onAutoUploadTrigger', listener);
+    return () => sub.remove();
   },
 
   addTransferProgressListener(

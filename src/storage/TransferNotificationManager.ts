@@ -9,6 +9,7 @@ export type TransferDirection = 'upload' | 'download';
 export type TransferNotificationState =
   | 'started'
   | 'progress'
+  | 'paused'
   | 'waiting_for_wifi'
   | 'completed'
   | 'failed'
@@ -26,21 +27,15 @@ export interface TransferNotificationRecord {
 
 const activeOperations = new Map<string, TransferNotificationRecord>();
 const operationByNativeKey = new Map<string, string>();
-const operationListeners = new Set<(operations: TransferNotificationRecord[]) => void>();
 let nativeListenersBound = false;
 let permissionPromptedInSession = false;
 let actionHandler:
-  | ((action: 'cancel' | 'retry', operationId: string, direction: TransferDirection) => void)
+  | ((
+      action: 'pause' | 'resume' | 'cancel' | 'retry',
+      operationId: string,
+      direction: TransferDirection,
+    ) => void)
   | null = null;
-
-function emitOperationsChange() {
-  const snapshot = Array.from(activeOperations.values());
-  for (const listener of operationListeners) {
-    try {
-      listener(snapshot);
-    } catch {}
-  }
-}
 
 function normalizeNativeKey(key: string): string {
   const trimmed = key.replace(/^file:\/\//, '').trim();
@@ -77,6 +72,20 @@ function formatNotificationCopy(
           ? `${isUpload ? 'جاري الرفع' : 'جاري التنزيل'} · ${record.fileName}`
           : `${isUpload ? 'Uploading' : 'Downloading'} · ${record.fileName}`,
         statusText: `${pct}%`,
+      };
+    }
+    case 'paused': {
+      const pct =
+        record.progressPct >= 0
+          ? ` (${Math.max(0, Math.min(100, Math.round(record.progressPct)))}%)`
+          : '';
+      return {
+        titleText: isArabic
+          ? `متوقف مؤقتاً · ${record.fileName}`
+          : `Paused · ${record.fileName}`,
+        statusText: isArabic
+          ? `اضغط استئناف للمتابعة${pct}`
+          : `Tap Resume to continue${pct}`,
       };
     }
     case 'waiting_for_wifi':
@@ -130,6 +139,8 @@ function ensureNativeListeners() {
       operationByNativeKey.get(key) ??
       operationByNativeKey.get(normalizeNativeKey(key));
     if (!operationId) return;
+    const existing = activeOperations.get(operationId);
+    if (!existing || existing.status === 'paused') return;
     const total = evt.totalBytes > 0 ? evt.totalBytes : 0;
     const pct = total > 0 ? Math.min(99, Math.round((evt.transferredBytes / total) * 100)) : -1;
     void TransferNotificationManager.notifyProgress(operationId, pct);
@@ -141,12 +152,16 @@ function ensureNativeListeners() {
 }
 
 /**
- * Unified Android System Notification Manager shared by Upload and Download services.
+ * External Android System Notification Manager shared by Upload and Download services.
  */
 export const TransferNotificationManager = {
   setActionHandler(
     handler:
-      | ((action: 'cancel' | 'retry', operationId: string, direction: TransferDirection) => void)
+      | ((
+          action: 'pause' | 'resume' | 'cancel' | 'retry',
+          operationId: string,
+          direction: TransferDirection,
+        ) => void)
       | null,
   ) {
     actionHandler = handler;
@@ -215,13 +230,11 @@ export const TransferNotificationManager = {
   async notify(record: TransferNotificationRecord): Promise<boolean> {
     ensureNativeListeners();
     activeOperations.set(record.operationId, record);
-    emitOperationsChange();
 
     const enabled = await isNotificationEnabledFor(record.direction);
     if (!enabled) {
       if (record.status === 'cancelled' || record.status === 'completed' || record.status === 'failed') {
         activeOperations.delete(record.operationId);
-        emitOperationsChange();
       }
       return false;
     }
@@ -238,7 +251,13 @@ export const TransferNotificationManager = {
     const canCancel =
       record.status === 'started' ||
       record.status === 'progress' ||
+      record.status === 'paused' ||
       record.status === 'waiting_for_wifi';
+    const canPause =
+      record.status === 'started' ||
+      record.status === 'progress' ||
+      record.status === 'waiting_for_wifi';
+    const canResume = record.status === 'paused';
     const canRetry = record.status === 'failed';
 
     const posted = await TelegramClient.showTransferNotification({
@@ -251,20 +270,21 @@ export const TransferNotificationManager = {
       statusText,
       canRetry,
       canCancel,
+      canPause,
+      canResume,
     });
 
     if (record.status === 'completed' || record.status === 'failed' || record.status === 'cancelled') {
       this.unbindNativeKey(record.nativeOperationKey);
       activeOperations.delete(record.operationId);
     }
-    emitOperationsChange();
 
     return posted;
   },
 
   async notifyProgress(operationId: string, progressPct: number): Promise<boolean> {
     const existing = activeOperations.get(operationId);
-    if (!existing) return false;
+    if (!existing || existing.status === 'paused') return false;
     const updated: TransferNotificationRecord = {
       ...existing,
       status: 'progress',
@@ -277,21 +297,10 @@ export const TransferNotificationManager = {
     const existing = activeOperations.get(operationId);
     this.unbindNativeKey(existing?.nativeOperationKey);
     activeOperations.delete(operationId);
-    emitOperationsChange();
     await TelegramClient.cancelTransferNotification(operationId);
   },
 
   getTrackedOperations(): TransferNotificationRecord[] {
     return Array.from(activeOperations.values());
-  },
-
-  subscribe(
-    listener: (operations: TransferNotificationRecord[]) => void,
-  ): () => void {
-    operationListeners.add(listener);
-    listener(Array.from(activeOperations.values()));
-    return () => {
-      operationListeners.delete(listener);
-    };
   },
 };

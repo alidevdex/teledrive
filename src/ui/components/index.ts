@@ -25,4 +25,3 @@ export {
   PillSegmentedControl,
   type PillSegmentedControlProps,
 } from './PillSegmentedControl';
-export { TransferProgressBanner } from './TransferProgressBanner';

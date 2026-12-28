@@ -53,6 +53,8 @@ modules/*/android/build/
 modules/*/android/.gradle/
 modules/*/android/.cxx/
 modules/*/android/src/main/jniLibs/
+desktop/dist-electron/
+desktop/release/
 
 # @generated expo skills start
 .agents/skills/expo-sqlite

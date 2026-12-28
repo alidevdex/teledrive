@@ -1,0 +1,33 @@
+{
+  "name": "teledrive-desktop",
+  "version": "0.0.2",
+  "description": "TeleDrive Native Desktop Application for Windows, Linux, and macOS",
+  "private": true,
+  "main": "dist-electron/platform/electronMain.js",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:main",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "npm run build:main && node --test tests/*.test.mjs",
+    "package:linux": "npm run build && electron-builder --config config/electron-builder.yml --linux",
+    "package:win": "npm run build && electron-builder --config config/electron-builder.yml --win",
+    "package:mac": "npm run build && electron-builder --config config/electron-builder.yml --mac"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
