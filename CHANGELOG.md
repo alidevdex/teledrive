@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-28
+
+### Fixed
+- Startup crash in release builds: R8 stripped the no-arg constructor of WorkManager's Room database (`androidx.work.impl.WorkDatabase_Impl`), so `androidx.startup.InitializationProvider` crashed the app before the first screen (`NoSuchMethodException: WorkDatabase_Impl.<init>`). The `teledrive-tdlib` module now ships consumer ProGuard/R8 keep rules for `androidx.work`, `RoomDatabase` subclasses, `androidx.startup` initializers, and `ListenableWorker` subclasses.
+
 ## [0.0.4] - 2026-12-28
 
 ### Fixed
