@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-28
+
+### Fixed
+- Startup crash hardening: the native Liquid Glass module is now loaded defensively with a plain-surface fallback, so a missing or unregistered native module cannot crash the app before the first screen.
+- Added a root error boundary with retry, and splash-screen promise guards.
+
 ### Added
 - Repository governance and automation: GitHub issue forms (`bug_report.yml`, `feature_request.yml`, `question.yml`), PR template, `CODEOWNERS`, `dependabot.yml`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, and `docs/` engineering guides.
 - Pinned-SHA GitHub Actions workflows: `ci.yml`, `dependency-review.yml`, `codeql.yml`, `release.yml`, and hardened `desktop-build.yml`.
