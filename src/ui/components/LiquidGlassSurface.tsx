@@ -1,11 +1,5 @@
 import React from 'react';
 import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import {
-  Backdrop,
-  Glass,
-  GlassGroup,
-  isLiquidGlassAvailable,
-} from '@onlymoein/liquidglass-native';
 
 import {
   GlassMaterialVariant,
@@ -13,6 +7,39 @@ import {
   TeleDriveRadii,
   useTeleDriveTheme,
 } from '../tokens';
+
+/**
+ * Load the native Liquid Glass module defensively.
+ *
+ * A static top-level import of @onlymoein/liquidglass-native throws during
+ * bundle evaluation when the native module is missing or fails to register
+ * (for example in a release build whose native side was not rebuilt after
+ * the dependency was added). Because this file is imported by the root
+ * layout, that throw crashes the app before the first screen renders.
+ * Guarding the require lets the app fall back to plain surfaces instead.
+ */
+type LiquidGlassNativeModule = {
+  Backdrop: React.ComponentType<{ style?: StyleProp<ViewStyle>; children?: React.ReactNode }>;
+  Glass: React.ComponentType<Record<string, unknown> & { children?: React.ReactNode }>;
+  GlassGroup: React.ComponentType<{ children?: React.ReactNode }>;
+  isLiquidGlassAvailable: () => boolean;
+};
+
+let liquidGlass: LiquidGlassNativeModule | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  liquidGlass = require('@onlymoein/liquidglass-native') as LiquidGlassNativeModule;
+} catch {
+  liquidGlass = null;
+}
+
+export function isLiquidGlassAvailable(): boolean {
+  try {
+    return Boolean(liquidGlass?.isLiquidGlassAvailable?.());
+  } catch {
+    return false;
+  }
+}
 
 export interface LiquidGlassSurfaceProps {
   children: React.ReactNode;
@@ -23,9 +50,9 @@ export interface LiquidGlassSurfaceProps {
 }
 
 /**
- * Base TeleDrive Liquid Glass surface powered directly by @onlymoein/liquidglass-native.
- * On Android and iOS, renders the library's native `<Glass>` directly without
- * custom opacity/BlurView stand-ins, preserving TeleDrive's warm cream identity via `tint` and `colorScheme`.
+ * Base TeleDrive Liquid Glass surface powered by @onlymoein/liquidglass-native
+ * when the native module is present, with a plain-surface fallback so a
+ * missing native module can never crash startup.
  */
 export function LiquidGlassSurface({
   children,
@@ -37,8 +64,8 @@ export function LiquidGlassSurface({
   const material = TeleDriveGlassMaterials[variant];
   const theme = useTeleDriveTheme();
 
-  if (Platform.OS === 'web') {
-    const webBg =
+  if (Platform.OS === 'web' || !liquidGlass || !isLiquidGlassAvailable()) {
+    const fallbackBg =
       variant === 'cream'
         ? theme.accent
         : variant === 'elevated'
@@ -49,12 +76,14 @@ export function LiquidGlassSurface({
         style={[
           styles.base,
           {
-            backgroundColor: webBg,
+            backgroundColor: fallbackBg,
             borderColor: variant === 'cream' ? theme.borderAccent : theme.borderStrong,
             borderWidth: material.borderWidth,
             borderRadius: radius,
           },
-          { backdropFilter: `blur(${material.blurRadius}px)` } as ViewStyle,
+          Platform.OS === 'web'
+            ? ({ backdropFilter: `blur(${material.blurRadius}px)` } as ViewStyle)
+            : null,
           style,
         ]}
       >
@@ -63,6 +92,7 @@ export function LiquidGlassSurface({
     );
   }
 
+  const Glass = liquidGlass.Glass;
   return (
     <Glass
       variant={material.glassVariant}
@@ -83,8 +113,9 @@ export function LiquidGlassSurface({
 }
 
 /**
- * Wraps scrollable/background content so sibling `<LiquidGlassSurface>`, `<TabBar>`,
- * and `<Glass>` views on Android sample and refract real content behind them via `<Backdrop>`.
+ * Wraps scrollable/background content so sibling glass views on Android can
+ * sample real content behind them via <Backdrop>. Falls back to a plain
+ * View when the native module is unavailable.
  */
 export function LiquidGlassBackdrop({
   children,
@@ -94,13 +125,20 @@ export function LiquidGlassBackdrop({
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTeleDriveTheme();
-  if (Platform.OS === 'web') {
+  if (Platform.OS === 'web' || !liquidGlass || !isLiquidGlassAvailable()) {
     return <View style={[{ backgroundColor: theme.bg }, style]}>{children}</View>;
   }
+  const Backdrop = liquidGlass.Backdrop;
   return <Backdrop style={[{ backgroundColor: theme.bg }, style]}>{children}</Backdrop>;
 }
 
-export { GlassGroup as LiquidGlassGroup, isLiquidGlassAvailable };
+export function LiquidGlassGroup({ children }: { children?: React.ReactNode }) {
+  if (!liquidGlass) {
+    return <>{children}</>;
+  }
+  const GlassGroup = liquidGlass.GlassGroup;
+  return <GlassGroup>{children}</GlassGroup>;
+}
 
 const styles = StyleSheet.create({
   base: {
