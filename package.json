@@ -59,7 +59,12 @@
       "/desktop/"
     ],
     "moduleNameMapper": {
-      "^@/(.*)$": "<rootDir>/src/$1"
+      "^@/(.*)$": "<rootDir>/src/$1",
+      "^@teledrive/domain$": "<rootDir>/packages/domain/src/index.ts",
+      "^@teledrive/shared-utils$": "<rootDir>/packages/shared-utils/src/index.ts",
+      "^@teledrive/shared-utils/(.*)$": "<rootDir>/packages/shared-utils/src/$1.ts",
+      "^@teledrive/backup-format$": "<rootDir>/packages/backup-format/src/index.ts",
+      "^@teledrive/backup-format/(.*)$": "<rootDir>/packages/backup-format/src/$1.ts"
     }
   },
   "private": true
