@@ -453,7 +453,7 @@ const EN: AppStrings = {
     noResultsTitle: 'No results',
     noResultsBody: (q) => `No files match "${q}".`,
     addFiles: 'Add files',
-    itemsCount: (count) => `${count} items`,
+    itemsCount: (count) => (count === 1 ? '1 item' : `${count} items`),
     myDrive: 'My Drive',
   },
   files: {
@@ -547,7 +547,7 @@ const EN: AppStrings = {
     backupSummaryNever: 'No backups yet',
     proxyAndNetwork: 'Proxy & network',
     sectionPreferences: 'Preferences',
-    appearanceAndLanguage: 'Appearance & language',
+    appearanceAndLanguage: 'Appearance & Language',
     sectionApplication: 'Application',
     aboutTeleDrive: 'About TeleDrive',
     wifiOnlySummary: 'Wi-Fi only',

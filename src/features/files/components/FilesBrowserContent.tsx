@@ -11,7 +11,7 @@ import {
   Music,
 } from 'lucide-react-native';
 import React from 'react';
-import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAppI18n } from '@/core/i18n';
 import {
@@ -113,20 +113,12 @@ export function FilesBrowserContent({
               {folders.map((folder) => {
                 const selected = selectedIds.includes(folder.id);
                 return (
-                  <Pressable
+                  <View
                     key={folder.id}
-                    onPress={() =>
-                      selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
-                    }
-                    onLongPress={() => onToggleSelect(folder.id)}
-                    style={({ pressed }) => [
+                    style={[
                       styles.gridTile,
                       {
-                        backgroundColor: selected
-                          ? theme.surfaceElevated
-                          : pressed
-                            ? theme.surfaceMuted
-                            : theme.surface,
+                        backgroundColor: selected ? theme.surfaceElevated : theme.surface,
                         borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                       },
                     ]}
@@ -137,13 +129,20 @@ export function FilesBrowserContent({
                         { flexDirection: rtl ? 'row-reverse' : 'row' },
                       ]}
                     >
-                      <View
-                        style={[
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={folder.name}
+                        onPress={() =>
+                          selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
+                        }
+                        onLongPress={() => onToggleSelect(folder.id)}
+                        style={({ pressed }) => [
                           styles.folderBadge,
                           {
-                            backgroundColor: selected ? theme.accent : theme.accentTint,
-                            borderColor: selected ? theme.accentSecondary : theme.borderAccent,
+                            backgroundColor: selected ? theme.accent : theme.goldTint,
+                            borderColor: selected ? theme.accentSecondary : theme.borderSubtle,
                           },
+                          pressed && { opacity: 0.72 },
                         ]}
                       >
                         {selected ? (
@@ -155,15 +154,20 @@ export function FilesBrowserContent({
                         ) : (
                           <Folder
                             size={18}
-                            color={theme.accent}
+                            color={theme.accentSecondary}
                             strokeWidth={TeleDriveIcons.strokeWidth}
                           />
                         )}
-                      </View>
+                      </Pressable>
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${folder.name} options`}
                         hitSlop={8}
                         onPress={() => onFolderMenu(folder)}
-                        style={styles.menuBtn}
+                        style={({ pressed }) => [
+                          styles.menuBtn,
+                          pressed && { backgroundColor: theme.surfaceMuted },
+                        ]}
                       >
                         <MoreVertical
                           size={16}
@@ -172,19 +176,29 @@ export function FilesBrowserContent({
                         />
                       </Pressable>
                     </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={folder.name}
+                      onPress={() =>
+                        selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
+                      }
+                      onLongPress={() => onToggleSelect(folder.id)}
+                      style={({ pressed }) => [pressed && { opacity: 0.72 }]}
                     >
-                      {folder.name}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
-                    >
-                      {t.home.itemsCount(folder.itemCount)}
-                    </Text>
-                  </Pressable>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {folder.name}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {t.home.itemsCount(folder.itemCount)}
+                      </Text>
+                    </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -200,20 +214,12 @@ export function FilesBrowserContent({
               {files.map((file) => {
                 const selected = selectedIds.includes(file.id);
                 return (
-                  <Pressable
+                  <View
                     key={file.id}
-                    onPress={() =>
-                      selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
-                    }
-                    onLongPress={() => onToggleSelect(file.id)}
-                    style={({ pressed }) => [
+                    style={[
                       styles.gridTile,
                       {
-                        backgroundColor: selected
-                          ? theme.surfaceElevated
-                          : pressed
-                            ? theme.surfaceMuted
-                            : theme.surface,
+                        backgroundColor: selected ? theme.surfaceElevated : theme.surface,
                         borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                       },
                     ]}
@@ -224,10 +230,17 @@ export function FilesBrowserContent({
                         { flexDirection: rtl ? 'row-reverse' : 'row' },
                       ]}
                     >
-                      <View
-                        style={[
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${file.name}.${file.extension}`}
+                        onPress={() =>
+                          selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
+                        }
+                        onLongPress={() => onToggleSelect(file.id)}
+                        style={({ pressed }) => [
                           styles.fileBadge,
                           { backgroundColor: selected ? theme.accent : theme.surfaceElevated },
+                          pressed && { opacity: 0.72 },
                         ]}
                       >
                         {selected ? (
@@ -239,11 +252,16 @@ export function FilesBrowserContent({
                         ) : (
                           renderFileVisual(file, theme.accent)
                         )}
-                      </View>
+                      </Pressable>
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${file.name} options`}
                         hitSlop={8}
                         onPress={() => onFileMenu(file)}
-                        style={styles.menuBtn}
+                        style={({ pressed }) => [
+                          styles.menuBtn,
+                          pressed && { backgroundColor: theme.surfaceMuted },
+                        ]}
                       >
                         <MoreVertical
                           size={16}
@@ -252,19 +270,29 @@ export function FilesBrowserContent({
                         />
                       </Pressable>
                     </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${file.name}.${file.extension}`}
+                      onPress={() =>
+                        selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
+                      }
+                      onLongPress={() => onToggleSelect(file.id)}
+                      style={({ pressed }) => [pressed && { opacity: 0.72 }]}
                     >
-                      {file.name}.{file.extension}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
-                    >
-                      {file.sizeLabel} · {file.modifiedAt}
-                    </Text>
-                  </Pressable>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {file.name}.{file.extension}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {file.sizeLabel} · {file.modifiedAt}
+                      </Text>
+                    </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -285,66 +313,77 @@ export function FilesBrowserContent({
             {folders.map((folder) => {
               const selected = selectedIds.includes(folder.id);
               return (
-                <Pressable
+                <View
                   key={folder.id}
-                  onPress={() =>
-                    selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
-                  }
-                  onLongPress={() => onToggleSelect(folder.id)}
-                  style={({ pressed }) => [
+                  style={[
                     styles.listRow,
                     {
                       flexDirection: rtl ? 'row-reverse' : 'row',
-                      backgroundColor: selected
-                        ? theme.surfaceElevated
-                        : pressed
-                          ? theme.surfaceMuted
-                          : theme.surface,
+                      backgroundColor: selected ? theme.surfaceElevated : theme.surface,
                       borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.folderBadge,
-                      {
-                        backgroundColor: selected ? theme.accent : theme.accentTint,
-                        borderColor: selected ? theme.accentSecondary : theme.borderAccent,
-                      },
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={folder.name}
+                    onPress={() =>
+                      selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
+                    }
+                    onLongPress={() => onToggleSelect(folder.id)}
+                    style={({ pressed }) => [
+                      styles.rowMain,
+                      { flexDirection: rtl ? 'row-reverse' : 'row' },
+                      pressed && { opacity: 0.72 },
                     ]}
                   >
-                    {selected ? (
-                      <Check
-                        size={16}
-                        color={theme.onAccent}
-                        strokeWidth={TeleDriveIcons.strokeWidth}
-                      />
-                    ) : (
-                      <Folder
-                        size={18}
-                        color={theme.accent}
-                        strokeWidth={TeleDriveIcons.strokeWidth}
-                      />
-                    )}
-                  </View>
-                  <View style={styles.rowInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                    <View
+                      style={[
+                        styles.folderBadge,
+                        {
+                          backgroundColor: selected ? theme.accent : theme.goldTint,
+                          borderColor: selected ? theme.accentSecondary : theme.borderSubtle,
+                        },
+                      ]}
                     >
-                      {folder.name}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
-                    >
-                      {folder.modifiedAt}
-                    </Text>
-                  </View>
+                      {selected ? (
+                        <Check
+                          size={16}
+                          color={theme.onAccent}
+                          strokeWidth={TeleDriveIcons.strokeWidth}
+                        />
+                      ) : (
+                        <Folder
+                          size={18}
+                          color={theme.accentSecondary}
+                          strokeWidth={TeleDriveIcons.strokeWidth}
+                        />
+                      )}
+                    </View>
+                    <View style={styles.rowInfo}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {folder.name}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {folder.modifiedAt}
+                      </Text>
+                    </View>
+                  </Pressable>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${folder.name} options`}
                     hitSlop={8}
                     onPress={() => onFolderMenu(folder)}
-                    style={styles.menuBtn}
+                    style={({ pressed }) => [
+                      styles.menuBtn,
+                      pressed && { backgroundColor: theme.surfaceMuted },
+                    ]}
                   >
                     <MoreVertical
                       size={18}
@@ -352,7 +391,7 @@ export function FilesBrowserContent({
                       strokeWidth={TeleDriveIcons.strokeWidth}
                     />
                   </Pressable>
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -368,59 +407,70 @@ export function FilesBrowserContent({
             {files.map((file) => {
               const selected = selectedIds.includes(file.id);
               return (
-                <Pressable
+                <View
                   key={file.id}
-                  onPress={() =>
-                    selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
-                  }
-                  onLongPress={() => onToggleSelect(file.id)}
-                  style={({ pressed }) => [
+                  style={[
                     styles.listRow,
                     {
                       flexDirection: rtl ? 'row-reverse' : 'row',
-                      backgroundColor: selected
-                        ? theme.surfaceElevated
-                        : pressed
-                          ? theme.surfaceMuted
-                          : theme.surface,
+                      backgroundColor: selected ? theme.surfaceElevated : theme.surface,
                       borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.fileBadge,
-                      { backgroundColor: selected ? theme.accent : theme.surfaceElevated },
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${file.name}.${file.extension}`}
+                    onPress={() =>
+                      selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
+                    }
+                    onLongPress={() => onToggleSelect(file.id)}
+                    style={({ pressed }) => [
+                      styles.rowMain,
+                      { flexDirection: rtl ? 'row-reverse' : 'row' },
+                      pressed && { opacity: 0.72 },
                     ]}
                   >
-                    {selected ? (
-                      <Check
-                        size={16}
-                        color={theme.onAccent}
-                        strokeWidth={TeleDriveIcons.strokeWidth}
-                      />
-                    ) : (
-                      renderFileVisual(file, theme.accent)
-                    )}
-                  </View>
-                  <View style={styles.rowInfo}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                    <View
+                      style={[
+                        styles.fileBadge,
+                        { backgroundColor: selected ? theme.accent : theme.surfaceElevated },
+                      ]}
                     >
-                      {file.name}.{file.extension}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
-                    >
-                      {file.sizeLabel} · {file.modifiedAt}
-                    </Text>
-                  </View>
+                      {selected ? (
+                        <Check
+                          size={16}
+                          color={theme.onAccent}
+                          strokeWidth={TeleDriveIcons.strokeWidth}
+                        />
+                      ) : (
+                        renderFileVisual(file, theme.accent)
+                      )}
+                    </View>
+                    <View style={styles.rowInfo}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileTitle, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {file.name}.{file.extension}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.tileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
+                      >
+                        {file.sizeLabel} · {file.modifiedAt}
+                      </Text>
+                    </View>
+                  </Pressable>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${file.name} options`}
                     hitSlop={8}
                     onPress={() => onFileMenu(file)}
-                    style={styles.menuBtn}
+                    style={({ pressed }) => [
+                      styles.menuBtn,
+                      pressed && { backgroundColor: theme.surfaceMuted },
+                    ]}
                   >
                     <MoreVertical
                       size={18}
@@ -428,7 +478,7 @@ export function FilesBrowserContent({
                       strokeWidth={TeleDriveIcons.strokeWidth}
                     />
                   </Pressable>
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -455,10 +505,15 @@ const styles = StyleSheet.create({
   },
   listRow: {
     alignItems: 'center',
-    gap: TeleDriveSpacing.sm,
+    gap: TeleDriveSpacing.xs,
     padding: TeleDriveSpacing.sm,
     borderRadius: TeleDriveRadii.md,
     borderWidth: 1,
+  },
+  rowMain: {
+    flex: 1,
+    alignItems: 'center',
+    gap: TeleDriveSpacing.sm,
   },
   grid: {
     flexDirection: 'row',

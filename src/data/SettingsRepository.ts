@@ -122,10 +122,11 @@ export const SettingsRepository = {
     if (!cleanHash || cleanHash.length < 16) {
       throw new TeleDriveError('INVALID_SETTING', 'Telegram API Hash is invalid.');
     }
-    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
-      localStorage.setItem(TELEGRAM_API_ID_KEY, String(apiId));
-      localStorage.setItem(TELEGRAM_API_HASH_KEY, cleanHash);
-      return;
+    if (Platform.OS === 'web') {
+      throw new TeleDriveError(
+        'STORAGE_ERROR',
+        'Telegram API credentials cannot be stored in browser localStorage.',
+      );
     }
     await SecureStore.setItemAsync(TELEGRAM_API_ID_KEY, String(apiId));
     await SecureStore.setItemAsync(TELEGRAM_API_HASH_KEY, cleanHash);
@@ -137,10 +138,8 @@ export const SettingsRepository = {
     if (Number.isInteger(envId) && envId > 0 && envHash.length >= 16) {
       return { apiId: envId, apiHash: envHash };
     }
-    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
-      const id = Number(localStorage.getItem(TELEGRAM_API_ID_KEY) ?? '');
-      const hash = (localStorage.getItem(TELEGRAM_API_HASH_KEY) ?? '').trim();
-      return Number.isInteger(id) && id > 0 && hash ? { apiId: id, apiHash: hash } : null;
+    if (Platform.OS === 'web') {
+      return null;
     }
     const [rawId, rawHash] = await Promise.all([
       SecureStore.getItemAsync(TELEGRAM_API_ID_KEY),

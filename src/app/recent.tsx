@@ -370,8 +370,22 @@ export default function TeleDriveRecentScreen() {
                   />
                 ),
                 onPress: () => {
-                  deleteFile(selectedFile.id);
+                  const targetFile = selectedFile;
                   setSelectedFile(null);
+                  Alert.alert(
+                    t.actions.delete,
+                    `${targetFile.name}.${targetFile.extension}`,
+                    [
+                      { text: t.actions.cancel, style: 'cancel' },
+                      {
+                        text: t.actions.delete,
+                        style: 'destructive',
+                        onPress: () => {
+                          void deleteFile(targetFile.id);
+                        },
+                      },
+                    ],
+                  );
                 },
               },
             ]}

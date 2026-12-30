@@ -451,7 +451,7 @@ describe('TeleDrive Profile -> Settings Navigation', () => {
       ['Upload', '/settings/transfers', UploadDownloadSettingsScreen],
       ['Backup & Restore', '/settings/backup', BackupOverviewScreen],
       ['Network & Proxy', '/settings/proxy', ProxySettingsScreen],
-      ['Appearance & language', '/settings/appearance', AppearanceSettingsScreen],
+      ['Appearance & Language', '/settings/appearance', AppearanceSettingsScreen],
       ['About App', '/settings/about', AboutApplicationSettingsScreen],
     ];
 

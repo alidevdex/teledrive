@@ -155,16 +155,35 @@ export default function TeleDriveFilesScreen() {
     }
   };
 
-  const handleBulkDelete = async () => {
-    const folderIds = new Set(storedFolders.map((f) => f.id));
-    for (const id of selectedIds) {
-      if (folderIds.has(id)) {
-        await deleteFolder(id);
-      } else {
-        await deleteFile(id);
-      }
-    }
-    setSelectedIds([]);
+  const handleBulkDelete = () => {
+    const idsToDelete = [...selectedIds];
+    if (idsToDelete.length === 0) return;
+    Alert.alert(
+      t.actions.delete,
+      isArabic
+        ? `هل تريد حذف ${idsToDelete.length} عناصر محددة؟`
+        : `Delete ${idsToDelete.length} selected ${idsToDelete.length === 1 ? 'item' : 'items'}?`,
+      [
+        { text: t.actions.cancel, style: 'cancel' },
+        {
+          text: t.actions.delete,
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              const folderIds = new Set(storedFolders.map((f) => f.id));
+              for (const id of idsToDelete) {
+                if (folderIds.has(id)) {
+                  await deleteFolder(id);
+                } else {
+                  await deleteFile(id);
+                }
+              }
+              setSelectedIds([]);
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const allFolders: FilesFolderNode[] = useMemo(
@@ -581,12 +600,26 @@ export default function TeleDriveFilesScreen() {
                   />
                 ),
                 onPress: () => {
-                  if (contextTarget.kind === 'folder') {
-                    deleteFolder(contextTarget.item.id);
-                  } else {
-                    deleteFile(contextTarget.item.id);
-                  }
+                  const target = contextTarget;
                   setContextTarget(null);
+                  const displayName =
+                    target.kind === 'folder'
+                      ? target.item.name
+                      : `${target.item.name}.${target.item.extension}`;
+                  Alert.alert(t.actions.delete, displayName, [
+                    { text: t.actions.cancel, style: 'cancel' },
+                    {
+                      text: t.actions.delete,
+                      style: 'destructive',
+                      onPress: () => {
+                        if (target.kind === 'folder') {
+                          void deleteFolder(target.item.id);
+                        } else {
+                          void deleteFile(target.item.id);
+                        }
+                      },
+                    },
+                  ]);
                 },
               },
             ]}
