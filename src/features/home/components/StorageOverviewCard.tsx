@@ -27,19 +27,19 @@ const CATEGORY_ORDER: FileCategory[] = [
 ];
 
 const CATEGORY_COLORS_DARK: Record<FileCategory, string> = {
-  images: '#F2E8D5',
-  videos: '#D8C7A9',
-  documents: '#B8A88C',
-  audio: '#9C8F79',
-  archives: '#6E695F',
+  images: '#84A98C',
+  videos: '#E6DFCE',
+  documents: '#D4AF6A',
+  audio: '#5C7B66',
+  archives: '#7D827A',
 };
 
 const CATEGORY_COLORS_LIGHT: Record<FileCategory, string> = {
-  images: '#2C2A26',
-  videos: '#57524A',
-  documents: '#7D7466',
-  audio: '#A19582',
-  archives: '#C7BDAE',
+  images: '#3F614D',
+  videos: '#222623',
+  documents: '#B88A3E',
+  audio: '#6D8D77',
+  archives: '#8B877C',
 };
 
 /**

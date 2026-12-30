@@ -110,8 +110,8 @@ export function TeleDriveBottomNav({
           TeleDriveElevation.floating,
           {
             backgroundColor: theme.isDark
-              ? 'rgba(28, 28, 26, 0.94)'
-              : 'rgba(247, 241, 229, 0.96)',
+              ? 'rgba(29, 32, 29, 0.96)'
+              : 'rgba(253, 251, 246, 0.97)',
             borderColor: theme.borderStrong,
           },
         ]}
@@ -140,9 +140,7 @@ export function TeleDriveBottomNav({
                     styles.indicator,
                     focused && {
                       backgroundColor: theme.accentTint,
-                      borderColor: theme.isDark
-                        ? 'rgba(242, 232, 213, 0.14)'
-                        : 'rgba(28, 28, 26, 0.08)',
+                      borderColor: theme.borderAccent,
                       borderWidth: StyleSheet.hairlineWidth,
                     },
                   ]}

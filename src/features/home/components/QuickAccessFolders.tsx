@@ -82,12 +82,12 @@ export function QuickAccessFolders({ folders, onOpenFolder }: QuickAccessFolders
           <View
             style={[
               styles.folderIcon,
-              { backgroundColor: theme.accentTint, borderColor: theme.borderAccent },
+              { backgroundColor: theme.goldTint, borderColor: theme.borderSubtle },
             ]}
           >
             <Folder
               size={TeleDriveIcons.size.md}
-              color={theme.accent}
+              color={theme.accentSecondary}
               strokeWidth={TeleDriveIcons.strokeWidth}
             />
           </View>

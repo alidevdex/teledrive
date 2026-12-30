@@ -209,7 +209,7 @@ export const PREVIEW_FILES: StoredFile[] = [
 export const PREVIEW_SETTINGS: TeleDriveSettings = {
   ...DEFAULT_TELEDRIVE_SETTINGS,
   language: 'en',
-  themeMode: 'dark',
+  themeMode: 'light',
   autoUploadEnabled: true,
   backupFrequency: 'weekly',
   backupPasswordConfigured: true,

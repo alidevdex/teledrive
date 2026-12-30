@@ -242,16 +242,8 @@ export function SettingsRow({
           style={[
             styles.iconSlot,
             {
-              backgroundColor: destructive
-                ? theme.dangerSurface
-                : theme.isDark
-                  ? 'rgba(242, 232, 213, 0.14)'
-                  : 'rgba(28, 28, 26, 0.08)',
-              borderColor: destructive
-                ? 'transparent'
-                : theme.isDark
-                  ? 'rgba(242, 232, 213, 0.18)'
-                  : 'rgba(28, 28, 26, 0.10)',
+              backgroundColor: destructive ? theme.dangerSurface : theme.accentTint,
+              borderColor: destructive ? 'transparent' : theme.borderAccent,
               borderWidth: StyleSheet.hairlineWidth,
             },
           ]}

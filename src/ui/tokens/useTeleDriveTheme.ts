@@ -11,6 +11,7 @@ export interface TeleDrivePalette {
   accent: string;
   accentSecondary: string;
   accentTint: string;
+  goldTint: string;
   onAccent: string;
   textPrimary: string;
   textSecondary: string;
@@ -28,65 +29,74 @@ export interface TeleDrivePalette {
   infoSurface: string;
 }
 
+/**
+ * TeleDrive Dark Palette — Deep Graphite + Warm Cream + Muted Sage Green + Warm Gold.
+ */
 export const DARK_PALETTE: TeleDrivePalette = {
   isDark: true,
-  bg: '#111110',
-  surface: '#1C1C1A',
-  surfaceElevated: '#252522',
-  surfaceMuted: '#2E2E2A',
-  accent: '#F2E8D5',
-  accentSecondary: '#D8C7A9',
-  accentTint: 'rgba(242, 232, 213, 0.12)',
-  onAccent: '#111110',
-  textPrimary: '#F2E8D5',
-  textSecondary: '#D8C7A9',
-  textMuted: '#858078',
-  borderSubtle: 'rgba(242, 232, 213, 0.08)',
-  borderStrong: 'rgba(242, 232, 213, 0.16)',
-  borderAccent: 'rgba(242, 232, 213, 0.34)',
-  glassBg: 'rgba(37, 37, 34, 0.64)',
-  glassElevated: 'rgba(37, 37, 34, 0.84)',
-  glassScrim: 'rgba(17, 17, 16, 0.74)',
-  danger: '#C4685E',
-  dangerSurface: 'rgba(196, 104, 94, 0.16)',
-  success: '#D8C7A9',
-  successSurface: 'rgba(216, 199, 169, 0.14)',
-  infoSurface: 'rgba(133, 128, 120, 0.16)',
+  bg: '#131513',
+  surface: '#1D201D',
+  surfaceElevated: '#262A26',
+  surfaceMuted: '#313631',
+  accent: '#84A98C',
+  accentSecondary: '#D4AF6A',
+  accentTint: 'rgba(132, 169, 140, 0.16)',
+  goldTint: 'rgba(212, 175, 106, 0.15)',
+  onAccent: '#121613',
+  textPrimary: '#F4EFE4',
+  textSecondary: '#D2CAB9',
+  textMuted: '#92968E',
+  borderSubtle: 'rgba(244, 239, 228, 0.09)',
+  borderStrong: 'rgba(244, 239, 228, 0.18)',
+  borderAccent: 'rgba(132, 169, 140, 0.38)',
+  glassBg: 'rgba(29, 32, 29, 0.78)',
+  glassElevated: 'rgba(38, 42, 38, 0.92)',
+  glassScrim: 'rgba(12, 14, 12, 0.74)',
+  danger: '#D4726A',
+  dangerSurface: 'rgba(212, 114, 106, 0.16)',
+  success: '#84A98C',
+  successSurface: 'rgba(132, 169, 140, 0.16)',
+  infoSurface: 'rgba(146, 150, 142, 0.16)',
 };
 
+/**
+ * TeleDrive Light Palette — Warm Cream primary canvas + Deep Graphite contrast +
+ * Muted Sage Green primary accent + Warm Gold secondary accent (used sparingly).
+ */
 export const LIGHT_PALETTE: TeleDrivePalette = {
   isDark: false,
-  bg: '#F6F1E7',
-  surface: '#FCF9F3',
-  surfaceElevated: '#EDE5D6',
-  surfaceMuted: '#E2D8C5',
-  accent: '#252522',
-  accentSecondary: '#5A554D',
-  accentTint: 'rgba(37, 37, 34, 0.09)',
-  onAccent: '#F6F1E7',
-  textPrimary: '#181816',
-  textSecondary: '#4E4A43',
-  textMuted: '#787268',
-  borderSubtle: 'rgba(24, 24, 22, 0.08)',
-  borderStrong: 'rgba(24, 24, 22, 0.15)',
-  borderAccent: 'rgba(37, 37, 34, 0.28)',
-  glassBg: 'rgba(252, 249, 243, 0.78)',
-  glassElevated: 'rgba(252, 249, 243, 0.92)',
-  glassScrim: 'rgba(24, 24, 22, 0.42)',
+  bg: '#F5EFE4',
+  surface: '#FDFBF6',
+  surfaceElevated: '#EAE2D2',
+  surfaceMuted: '#DFD5C2',
+  accent: '#3F614D',
+  accentSecondary: '#A87C32',
+  accentTint: 'rgba(63, 97, 77, 0.13)',
+  goldTint: 'rgba(168, 124, 50, 0.13)',
+  onAccent: '#FAF7F0',
+  textPrimary: '#1B1D1B',
+  textSecondary: '#474B46',
+  textMuted: '#6D716A',
+  borderSubtle: 'rgba(27, 29, 27, 0.10)',
+  borderStrong: 'rgba(27, 29, 27, 0.18)',
+  borderAccent: 'rgba(63, 97, 77, 0.34)',
+  glassBg: 'rgba(253, 251, 246, 0.86)',
+  glassElevated: 'rgba(253, 251, 246, 0.96)',
+  glassScrim: 'rgba(27, 29, 27, 0.44)',
   danger: '#B44B41',
-  dangerSurface: 'rgba(180, 75, 65, 0.12)',
-  success: '#4B5B43',
-  successSurface: 'rgba(75, 91, 67, 0.12)',
-  infoSurface: 'rgba(120, 114, 104, 0.12)',
+  dangerSurface: 'rgba(180, 75, 65, 0.13)',
+  success: '#3F614D',
+  successSurface: 'rgba(63, 97, 77, 0.13)',
+  infoSurface: 'rgba(109, 113, 106, 0.12)',
 };
 
 export function useTeleDriveTheme(): TeleDrivePalette {
   const state = useOptionalTeleDriveState();
   const systemScheme = useColorScheme();
-  const mode = state?.settings.themeMode ?? 'dark';
+  const mode = state?.settings.themeMode ?? 'light';
 
   const resolvedDark =
-    mode === 'dark' ? true : mode === 'light' ? false : systemScheme !== 'light';
+    mode === 'dark' ? true : mode === 'light' ? false : systemScheme === 'dark';
 
   return resolvedDark ? DARK_PALETTE : LIGHT_PALETTE;
 }
