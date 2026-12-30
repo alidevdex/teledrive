@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.0.6-beta.1] - 2026-12-30
+
+### Fixed
+- Guarded all remaining static `@onlymoein/liquidglass-native` imports (`UpdatePromptModal`, `TeleDriveBottomNav`, `PillSegmentedControl`, `GlassModalSheet`, `SettingsPrimitives`) behind `liquidGlassCompat.tsx` with React Native fallbacks so missing native modules cannot crash startup.
+- Eliminated tab-switch fade/blank flicker by setting `animation: 'none'` on primary tabs, switching `TeleDriveBottomNav` from `router.replace` to `router.navigate`, and memoizing `AppStateProvider` context value.
+- Removed the duplicate `availableBackups` row on the Backup Overview screen (`backup/index.tsx`).
+
+### Improved
+- File Details sheet now displays real encryption status (`isEncrypted` / `AES-256-GCM`) and creation/upload date (`createdAt`).
+- Android release workflow now marks `-alpha`, `-beta`, and `-rc` tags as GitHub pre-releases.
+- Added Phase 0 architecture and monorepo audit (`docs/architecture/monorepo-audit.md`).
+
 ## [0.0.5] - 2026-12-28
 
 ### Fixed
