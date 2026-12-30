@@ -1,6 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
 import {
-  Download,
   FolderArchive,
   History,
   KeyRound,
@@ -163,19 +162,6 @@ export default function BackupOverviewScreen() {
           }
           label={t.backup.importLocalBackup}
           onPress={() => router.push('/settings/backup/restore/import')}
-        />
-        <SettingsDivider insetWithIcon />
-        <SettingsRow
-          icon={
-            <Download
-              size={20}
-              color={theme.accent}
-              strokeWidth={TeleDriveIcons.strokeWidth}
-            />
-          }
-          label={t.backup.availableBackups}
-          value={recordCount > 0 ? String(recordCount) : t.backup.never}
-          onPress={() => router.push('/settings/backup/restore/discover')}
         />
       </SettingsGroup>
 

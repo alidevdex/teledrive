@@ -1,7 +1,8 @@
-import { TabBar, type TabBarItem } from '@onlymoein/liquidglass-native';
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+
+import { SafeTabBar, type TabBarItem } from './liquidGlassCompat';
 
 import { useAppI18n } from '@/core/i18n';
 import { useTeleDriveTheme } from '../tokens';
@@ -67,19 +68,19 @@ export function TeleDriveBottomNav({
       onSelectDestination(key);
     }
     if (key === 'home' && activeKey !== 'home') {
-      router.replace('/');
+      router.navigate('/');
     } else if (key === 'files' && activeKey !== 'files') {
-      router.replace('/files');
+      router.navigate('/files');
     } else if (key === 'recent' && activeKey !== 'recent') {
-      router.replace('/recent');
+      router.navigate('/recent');
     } else if (key === 'profile' && activeKey !== 'profile') {
-      router.replace('/profile');
+      router.navigate('/profile');
     }
   };
 
   return (
     <View pointerEvents="box-none" style={styles.container}>
-      <TabBar
+      <SafeTabBar
         items={items}
         value={activeKey}
         onValueChange={handleSelect}

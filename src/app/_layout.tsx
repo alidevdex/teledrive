@@ -125,14 +125,16 @@ function ThemedRoot() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
+          animation: 'fade',
+          animationDuration: 120,
         }}
       >
-        <Stack.Screen name="index" options={{ animation: 'fade' }} />
-        <Stack.Screen name="onboarding" />
-        <Stack.Screen name="auth" />
-        <Stack.Screen name="files" options={{ animation: 'fade' }} />
-        <Stack.Screen name="recent" options={{ animation: 'fade' }} />
-        <Stack.Screen name="profile" options={{ animation: 'fade' }} />
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="auth" options={{ animation: 'fade' }} />
+        <Stack.Screen name="files" options={{ animation: 'none' }} />
+        <Stack.Screen name="recent" options={{ animation: 'none' }} />
+        <Stack.Screen name="profile" options={{ animation: 'none' }} />
         <Stack.Screen name="settings/telegram" />
         <Stack.Screen name="settings/storage-channel" />
         <Stack.Screen name="settings/transfers" />

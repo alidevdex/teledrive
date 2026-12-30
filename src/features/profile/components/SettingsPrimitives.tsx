@@ -1,9 +1,3 @@
-import {
-  Backdrop,
-  Button,
-  Slider,
-  Switch,
-} from '@onlymoein/liquidglass-native';
 import { router } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React from 'react';
@@ -26,6 +20,10 @@ import {
   LiquidGlassSurface,
   PillSegmentedControl,
   PillSegmentedControlProps,
+  SafeBackdrop,
+  SafeButton,
+  SafeSlider,
+  SafeSwitch,
 } from '@/ui/components';
 import {
   TeleDriveElevation,
@@ -339,7 +337,7 @@ export function SettingsSwitch({
   const theme = useTeleDriveTheme();
 
   return (
-    <Switch
+    <SafeSwitch
       checked={value}
       onCheckedChange={onValueChange}
       disabled={disabled}
@@ -580,7 +578,7 @@ export function SettingsSlider({
       </View>
 
       <View style={[styles.sliderHitArea, icon ? { marginStart: 36 } : undefined]}>
-        <Slider
+        <SafeSlider
           value={value}
           onValueChange={onValueChange}
           min={minimumValue}
@@ -635,7 +633,7 @@ export function SettingsActionButton({
   if (!icon) {
     return (
       <View style={styles.glassBtnWrap}>
-        <Button
+        <SafeButton
           label={label}
           variant={isPrimary ? 'filled' : 'glass'}
           size="large"
@@ -734,13 +732,9 @@ export function SettingsDialog({
       onRequestClose={onDismiss}
     >
       <View style={styles.dialogBackdrop}>
-        {Platform.OS === 'web' ? (
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
-        ) : (
-          <Backdrop
-            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
-          />
-        )}
+        <SafeBackdrop
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+        />
         <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
         <LiquidGlassSurface
           variant="elevated"
