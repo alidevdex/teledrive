@@ -25,6 +25,13 @@ import {
   TeleDriveSettings,
 } from '@/domain/models';
 import { TelegramClient } from '@/telegram/TelegramClient';
+import {
+  isWebPreviewMode,
+  PREVIEW_ACCOUNT,
+  PREVIEW_FILES,
+  PREVIEW_FOLDERS,
+  PREVIEW_SETTINGS,
+} from '@/core/webPreviewData';
 
 export interface TourMeasurableNode {
   measureInWindow?: (
@@ -223,6 +230,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshAll = useCallback(async () => {
+    if (isWebPreviewMode()) {
+      setFolders(PREVIEW_FOLDERS);
+      setFiles(PREVIEW_FILES);
+      setSettings(PREVIEW_SETTINGS);
+      setAccount(PREVIEW_ACCOUNT);
+      setOnboardingState({
+        ...DEFAULT_ONBOARDING_STATE,
+        onboardingCompleted: true,
+        tourCompleted: true,
+        tourSkipped: true,
+      });
+      setReady(true);
+      return;
+    }
     try {
       const [
         loadedFolders,
@@ -538,22 +559,48 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const renameFile = useCallback(async (id: string, name: string) => {
+    if (isWebPreviewMode()) {
+      setFiles((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, name, modifiedAt: Date.now() } : f)),
+      );
+      return;
+    }
     await VaultRepository.renameFile(id, name);
     setFiles(await VaultRepository.listFiles());
   }, []);
 
   const moveFile = useCallback(async (id: string, targetFolderId: string | null) => {
+    if (isWebPreviewMode()) {
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === id ? { ...f, folderId: targetFolderId, modifiedAt: Date.now() } : f,
+        ),
+      );
+      return;
+    }
     await VaultRepository.moveFile(id, targetFolderId);
     setFiles(await VaultRepository.listFiles());
   }, []);
 
   const moveFolder = useCallback(async (id: string, targetParentId: string | null) => {
+    if (isWebPreviewMode()) {
+      setFolders((prev) =>
+        prev.map((fld) =>
+          fld.id === id ? { ...fld, parentId: targetParentId, modifiedAt: Date.now() } : fld,
+        ),
+      );
+      return;
+    }
     await VaultRepository.moveFolder(id, targetParentId);
     setFolders(await VaultRepository.listFolders());
   }, []);
 
   const deleteFile = useCallback(
     async (id: string) => {
+      if (isWebPreviewMode()) {
+        setFiles((prev) => prev.filter((f) => f.id !== id));
+        return;
+      }
       const target =
         (await VaultRepository.getFileById(id)) ?? files.find((f) => f.id === id) ?? null;
       await VaultRepository.deleteFile(id);
@@ -574,6 +621,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(
     async (patch: Partial<TeleDriveSettings>) => {
+      if (isWebPreviewMode()) {
+        setSettings((prev) => ({ ...prev, ...patch }));
+        return;
+      }
       const merged = { ...settings, ...patch };
       const saved = await SettingsRepository.save(merged);
       setSettings(saved);

@@ -102,40 +102,48 @@ export function RecentFilesList({
   return (
     <View style={styles.list}>
       {files.map((file) => (
-        <Pressable
+        <View
           key={file.id}
-          accessibilityRole="button"
-          accessibilityLabel={`${file.name}.${file.extension}`}
-          onPress={() => onOpenFile(file)}
-          style={({ pressed }) => [
+          style={[
             styles.row,
             {
               flexDirection: rtl ? 'row-reverse' : 'row',
-              backgroundColor: pressed ? theme.surfaceElevated : theme.surface,
-              borderColor: pressed ? theme.borderStrong : theme.borderSubtle,
+              backgroundColor: theme.surface,
+              borderColor: theme.borderSubtle,
             },
           ]}
         >
-          <View style={[styles.typeBox, { backgroundColor: theme.surfaceElevated }]}>
-            {renderFileTypeIcon(file.category, theme.accent)}
-          </View>
-          <View style={styles.metaWrap}>
-            <Text
-              numberOfLines={1}
-              style={[styles.fileName, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
-            >
-              {file.name}.{file.extension}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[styles.fileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
-            >
-              {file.sizeLabel} · {file.modifiedAt}
-            </Text>
-          </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={file.name}
+            accessibilityLabel={`${file.name}.${file.extension}`}
+            onPress={() => onOpenFile(file)}
+            style={({ pressed }) => [
+              styles.rowMain,
+              { flexDirection: rtl ? 'row-reverse' : 'row' },
+              pressed && { opacity: 0.72 },
+            ]}
+          >
+            <View style={[styles.typeBox, { backgroundColor: theme.surfaceElevated }]}>
+              {renderFileTypeIcon(file.category, theme.accent)}
+            </View>
+            <View style={styles.metaWrap}>
+              <Text
+                numberOfLines={1}
+                style={[styles.fileName, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}
+              >
+                {file.name}.{file.extension}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.fileMeta, { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' }]}
+              >
+                {file.sizeLabel} · {file.modifiedAt}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${file.name} options`}
             hitSlop={8}
             onPress={() => onOpenMenu(file)}
             style={({ pressed }) => [
@@ -149,7 +157,7 @@ export function RecentFilesList({
               strokeWidth={TeleDriveIcons.strokeWidth}
             />
           </Pressable>
-        </Pressable>
+        </View>
       ))}
     </View>
   );
@@ -161,10 +169,15 @@ const styles = StyleSheet.create({
   },
   row: {
     alignItems: 'center',
-    gap: TeleDriveSpacing.sm,
+    gap: TeleDriveSpacing.xs,
     padding: TeleDriveSpacing.sm,
     borderRadius: TeleDriveRadii.md,
     borderWidth: 1,
+  },
+  rowMain: {
+    flex: 1,
+    alignItems: 'center',
+    gap: TeleDriveSpacing.sm,
   },
   typeBox: {
     width: 40,
@@ -187,8 +200,8 @@ const styles = StyleSheet.create({
     writingDirection: 'auto',
   },
   moreBtn: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: TeleDriveRadii.pill,
     alignItems: 'center',
     justifyContent: 'center',

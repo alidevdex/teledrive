@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppStateProvider, useTeleDriveState } from '@/core/AppStateProvider';
 import { resolveAuthRedirect } from '@/core/authGuard';
+import { isWebPreviewMode } from '@/core/webPreviewData';
 import { ProductTourOverlay } from '@/features/onboarding/ProductTourOverlay';
 import { UpdatePromptModal } from '@/features/updates/UpdatePromptModal';
 import { TeleDriveCinematicSplash } from '@/ui/components';
@@ -68,13 +69,15 @@ function ThemedRoot() {
   const { ready, account, onboardingState } = useTeleDriveState();
   const pathname = usePathname();
   const theme = useTeleDriveTheme();
-  const [showSplash, setShowSplash] = useState(true);
+  const previewMode = isWebPreviewMode();
+  const [showSplash, setShowSplash] = useState(!previewMode);
   const startupCheckedRef = useRef(false);
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false);
   }, []);
 
   useEffect(() => {
+    if (previewMode) return;
     const redirectTarget = resolveAuthRedirect({
       ready,
       onboardingCompleted: onboardingState.onboardingCompleted,
@@ -84,9 +87,10 @@ function ThemedRoot() {
     if (redirectTarget) {
       router.replace(redirectTarget);
     }
-  }, [ready, onboardingState.onboardingCompleted, account.connected, pathname]);
+  }, [previewMode, ready, onboardingState.onboardingCompleted, account.connected, pathname]);
 
   useEffect(() => {
+    if (previewMode) return;
     const stopMonitors = startUpdateManagerMonitors();
     UpdateManager.initialize()
       .then(() => {
@@ -101,7 +105,7 @@ function ThemedRoot() {
       })
       .catch(() => {});
     return stopMonitors;
-  }, [ready]);
+  }, [previewMode, ready]);
 
   const navTheme = useMemo(() => {
     const base = theme.isDark ? DarkTheme : DefaultTheme;
@@ -121,6 +125,31 @@ function ThemedRoot() {
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      {previewMode ? (
+        <View
+          accessibilityRole="text"
+          style={{
+            backgroundColor: '#2B261C',
+            borderBottomWidth: 1,
+            borderBottomColor: 'rgba(242, 232, 213, 0.16)',
+            paddingVertical: 5,
+            paddingHorizontal: 12,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text
+            style={{
+              color: '#F2E8D5',
+              fontSize: 11.5,
+              fontWeight: '600',
+              letterSpacing: 0.2,
+            }}
+          >
+            Preview Mode — Mock Data Only (No Telegram Login Required)
+          </Text>
+        </View>
+      ) : null}
       <Stack
         screenOptions={{
           headerShown: false,
@@ -155,13 +184,15 @@ function ThemedRoot() {
         <Stack.Screen name="settings/appearance" />
         <Stack.Screen name="settings/about" />
       </Stack>
-      {account.connected ? <ProductTourOverlay /> : null}
-      <UpdatePromptModal />
-      <TeleDriveCinematicSplash
-        visible={showSplash}
-        appReady={ready}
-        onFinish={handleSplashFinish}
-      />
+      {!previewMode && account.connected ? <ProductTourOverlay /> : null}
+      {!previewMode ? <UpdatePromptModal /> : null}
+      {!previewMode ? (
+        <TeleDriveCinematicSplash
+          visible={showSplash}
+          appReady={ready}
+          onFinish={handleSplashFinish}
+        />
+      ) : null}
     </ThemeProvider>
   );
 }

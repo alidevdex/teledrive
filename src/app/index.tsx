@@ -2,6 +2,7 @@ import { Redirect, router } from 'expo-router';
 import {
   ArrowDown,
   ArrowDownToLine,
+  Cloud,
   FolderInput,
   FolderOpen,
   Info,
@@ -24,19 +25,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTeleDriveState } from '@/core/AppStateProvider';
 import { formatFileSize, formatShortDate } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
+import { isWebPreviewMode } from '@/core/webPreviewData';
 import {
   FileActionMode,
   FileActionSheets,
   FileActionTarget,
 } from '@/features/files';
 import {
-  CategoryFilterStrip,
-  HomeCategory,
   HomeFileItem,
   HomeFolderItem,
+  HomeQuickAccessGrid,
   HomeSearchBar,
+  QuickAccessDestination,
   QuickAccessFolders,
   RecentFilesList,
+  StorageOverviewCard,
 } from '@/features/home';
 import {
   GlassContextMenu,
@@ -58,23 +61,22 @@ import {
 } from '@/updates';
 
 /**
- * TeleDrive Home Screen
+ * TeleDrive Home Screen — Google Drive-inspired UX with Cream Liquid Glass identity.
  *
- * Clean, functional cloud storage layout:
- * - Compact Header (TeleDrive title + separated Profile access)
- * - Clean Search Bar
- * - Compact Horizontal Category Filters
- * - Folders (when present) & Recent Files / Minimal Empty State
- * - Independent Cream Upload FAB
- * - 4-Item Floating Liquid Glass Navigation (Home active)
+ * - Compact Top App Bar (TeleDrive brand mark, update badge when available, profile avatar)
+ * - Search Bar
+ * - Real Storage Overview (indexed size, file/folder counts, cloud vs local, category bar — no fake quota)
+ * - Quick Access shortcuts (All Files, Recent, Images, Videos, Documents, Audio)
+ * - Folders (when present) & Recent Files with context menu
+ * - Independent Upload FAB & persistent Material 3 bottom navigation bar
  */
 export default function TeleDriveHomeScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTeleDriveTheme();
   const { isArabic, rtl, t } = useAppI18n();
+  const previewMode = isWebPreviewMode();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<HomeCategory>('all');
   const [selectedFile, setSelectedFile] = useState<HomeFileItem | null>(null);
   const [actionTarget, setActionTarget] = useState<FileActionTarget | null>(null);
   const [actionMode, setActionMode] = useState<FileActionMode>(null);
@@ -83,7 +85,6 @@ export default function TeleDriveHomeScreen() {
     ready,
     onboardingState,
     account,
-    settings,
     folders: storedFolders,
     files: storedFiles,
     openFile,
@@ -129,50 +130,60 @@ export default function TeleDriveHomeScreen() {
 
   const files: HomeFileItem[] = useMemo(
     () =>
-      storedFiles.map((f) => ({
-        id: f.id,
-        name: f.name,
-        extension: f.extension,
-        category: f.category,
-        sizeLabel: formatFileSize(f.sizeBytes),
-        modifiedAt: formatShortDate(f.modifiedAt),
-        folderName:
-          storedFolders.find((fld) => fld.id === f.folderId)?.name ?? t.home.myDrive,
-      })),
+      [...storedFiles]
+        .sort((a, b) => (b.lastOpenedAt ?? b.modifiedAt) - (a.lastOpenedAt ?? a.modifiedAt))
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          extension: f.extension,
+          category: f.category,
+          sizeLabel: formatFileSize(f.sizeBytes),
+          modifiedAt: formatShortDate(f.modifiedAt),
+          folderName:
+            storedFolders.find((fld) => fld.id === f.folderId)?.name ?? t.home.myDrive,
+        })),
     [storedFiles, storedFolders, t.home.myDrive],
   );
 
   const filteredFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return files.filter((file) => {
-      const matchesCategory =
-        selectedCategory === 'all' || file.category === selectedCategory;
-      if (!matchesCategory) return false;
-      if (!q) return true;
-      return (
+    if (!q) return files;
+    return files.filter(
+      (file) =>
         file.name.toLowerCase().includes(q) ||
         file.extension.toLowerCase().includes(q) ||
-        file.folderName.toLowerCase().includes(q)
-      );
-    });
-  }, [files, searchQuery, selectedCategory]);
+        file.folderName.toLowerCase().includes(q),
+    );
+  }, [files, searchQuery]);
+
+  const handleQuickAccess = (dest: QuickAccessDestination) => {
+    if (dest === 'all') {
+      router.navigate('/files');
+    } else if (dest === 'recent') {
+      router.navigate('/recent');
+    } else {
+      router.push({ pathname: '/files', params: { category: dest } });
+    }
+  };
 
   if (!ready) {
     return <View style={[styles.root, { backgroundColor: theme.bg }]} />;
   }
 
-  if (!onboardingState.onboardingCompleted) {
+  if (!previewMode && !onboardingState.onboardingCompleted) {
     return <Redirect href="/onboarding" />;
   }
 
-  if (!account.connected) {
+  if (!previewMode && !account.connected) {
     return <Redirect href="/auth" />;
   }
+
+  const profileInitial = account.displayName?.trim()?.[0]?.toUpperCase() ?? null;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
       <LiquidGlassBackdrop style={styles.backdrop}>
-        {/* Compact Header: Brand + Separated Profile Access */}
+        {/* Compact Top App Bar */}
         <View
           style={[
             styles.header,
@@ -182,9 +193,19 @@ export default function TeleDriveHomeScreen() {
             },
           ]}
         >
-          <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>
-            TeleDrive
-          </Text>
+          <View
+            style={[
+              styles.brandRow,
+              { flexDirection: rtl ? 'row-reverse' : 'row' },
+            ]}
+          >
+            <View style={[styles.brandBadge, { backgroundColor: theme.accentTint }]}>
+              <Cloud size={18} color={theme.accent} strokeWidth={TeleDriveIcons.strokeWidth} />
+            </View>
+            <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>
+              TeleDrive
+            </Text>
+          </View>
           <View
             style={[
               styles.headerActions,
@@ -215,7 +236,7 @@ export default function TeleDriveHomeScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t.profile.title}
-              onPress={() => router.push('/profile')}
+              onPress={() => router.navigate('/profile')}
               style={({ pressed }) => [
                 styles.profileBtn,
                 {
@@ -225,11 +246,17 @@ export default function TeleDriveHomeScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <User
-                size={17}
-                color={theme.accent}
-                strokeWidth={TeleDriveIcons.strokeWidth}
-              />
+              {profileInitial ? (
+                <Text style={[styles.avatarInitial, { color: theme.accent }]}>
+                  {profileInitial}
+                </Text>
+              ) : (
+                <User
+                  size={17}
+                  color={theme.accent}
+                  strokeWidth={TeleDriveIcons.strokeWidth}
+                />
+              )}
             </Pressable>
           </View>
         </View>
@@ -239,21 +266,38 @@ export default function TeleDriveHomeScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Clean Search Bar */}
+          {/* Search Bar */}
           <HomeSearchBar
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder={t.home.searchPlaceholder}
           />
 
-          {/* Compact Category Filters */}
-          <CategoryFilterStrip
-            selected={selectedCategory}
-            onSelect={setSelectedCategory}
-          />
+          {/* Real Storage Overview (no fake quota/percentage) */}
+          {!searchQuery.trim() ? (
+            <StorageOverviewCard
+              files={storedFiles}
+              folderCount={storedFolders.length}
+            />
+          ) : null}
+
+          {/* Quick Access Shortcuts */}
+          {!searchQuery.trim() ? (
+            <View style={styles.section}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  { color: theme.accentSecondary, textAlign: rtl ? 'right' : 'left' },
+                ]}
+              >
+                {isArabic ? 'وصول سريع' : 'Quick Access'}
+              </Text>
+              <HomeQuickAccessGrid onSelect={handleQuickAccess} />
+            </View>
+          ) : null}
 
           {/* Quick Access Folders (only rendered when real folders exist) */}
-          {folders.length > 0 ? (
+          {!searchQuery.trim() && folders.length > 0 ? (
             <View style={styles.section}>
               <Text
                 style={[
@@ -265,7 +309,7 @@ export default function TeleDriveHomeScreen() {
               </Text>
               <QuickAccessFolders
                 folders={folders}
-                onOpenFolder={() => router.push('/files')}
+                onOpenFolder={() => router.navigate('/files')}
               />
             </View>
           ) : null}
@@ -429,8 +473,22 @@ export default function TeleDriveHomeScreen() {
                   />
                 ),
                 onPress: () => {
-                  deleteFile(selectedFile.id);
+                  const targetFile = selectedFile;
                   setSelectedFile(null);
+                  Alert.alert(
+                    t.actions.delete,
+                    `${targetFile.name}.${targetFile.extension}`,
+                    [
+                      { text: t.actions.cancel, style: 'cancel' },
+                      {
+                        text: t.actions.delete,
+                        style: 'destructive',
+                        onPress: () => {
+                          void deleteFile(targetFile.id);
+                        },
+                      },
+                    ],
+                  );
                 },
               },
             ]}
@@ -467,9 +525,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: TeleDriveSpacing.xs,
   },
+  brandRow: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   brandTitle: {
     ...TeleDriveTypography.titleLarge,
     letterSpacing: -0.3,
+  },
+  avatarInitial: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   profileBtn: {
     width: 36,

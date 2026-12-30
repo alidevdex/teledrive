@@ -237,7 +237,28 @@ export function SettingsRow({
         pressed && interactive && { backgroundColor: theme.surfaceElevated },
       ]}
     >
-      {icon ? <View style={styles.iconSlot}>{icon}</View> : null}
+      {icon ? (
+        <View
+          style={[
+            styles.iconSlot,
+            {
+              backgroundColor: destructive
+                ? theme.dangerSurface
+                : theme.isDark
+                  ? 'rgba(242, 232, 213, 0.14)'
+                  : 'rgba(28, 28, 26, 0.08)',
+              borderColor: destructive
+                ? 'transparent'
+                : theme.isDark
+                  ? 'rgba(242, 232, 213, 0.18)'
+                  : 'rgba(28, 28, 26, 0.10)',
+              borderWidth: StyleSheet.hairlineWidth,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+      ) : null}
       <View style={styles.rowText}>
         <View style={[styles.labelLine, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
           <Text
@@ -890,41 +911,44 @@ const styles = StyleSheet.create({
     lineHeight: 37,
     fontWeight: '700',
     letterSpacing: -0.6,
-    paddingHorizontal: 4,
-    paddingTop: 4,
-    paddingBottom: 14,
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 6,
     writingDirection: 'auto',
   },
   groupWrap: {
     gap: 8,
   },
   groupTitle: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 12.5,
+    lineHeight: 16,
     fontWeight: '600',
-    letterSpacing: 0.6,
-    paddingHorizontal: 4,
-    marginTop: 4,
+    letterSpacing: 0.2,
+    paddingHorizontal: 20,
+    marginTop: 6,
     writingDirection: 'auto',
   },
   groupFooter: {
     ...TeleDriveTypography.caption,
-    paddingHorizontal: 4,
+    paddingHorizontal: 20,
     writingDirection: 'auto',
   },
   groupCard: {
-    borderRadius: 14,
+    marginHorizontal: 16,
+    borderRadius: 20,
     overflow: 'hidden',
   },
   row: {
-    minHeight: 52,
+    minHeight: 60,
     paddingHorizontal: TeleDriveSpacing.md,
     paddingVertical: 12,
     alignItems: 'center',
     gap: 14,
   },
   iconSlot: {
-    width: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },

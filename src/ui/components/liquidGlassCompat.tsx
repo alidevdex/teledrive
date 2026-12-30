@@ -1,3 +1,4 @@
+import { Clock, HardDrive, Home, User } from 'lucide-react-native';
 import React from 'react';
 import {
   Platform,
@@ -9,6 +10,8 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+
+import { useTeleDriveTheme } from '../tokens';
 
 export interface TabBarItem {
   value: string;
@@ -102,6 +105,21 @@ export function SafeBackdrop({
   return <Backdrop style={style}>{children}</Backdrop>;
 }
 
+function renderFallbackTabIcon(key: string, color: string, focused: boolean) {
+  const strokeWidth = focused ? 2.2 : 1.75;
+  switch (key) {
+    case 'home':
+      return <Home size={20} color={color} strokeWidth={strokeWidth} />;
+    case 'files':
+      return <HardDrive size={20} color={color} strokeWidth={strokeWidth} />;
+    case 'recent':
+      return <Clock size={20} color={color} strokeWidth={strokeWidth} />;
+    case 'profile':
+    default:
+      return <User size={20} color={color} strokeWidth={strokeWidth} />;
+  }
+}
+
 export function SafeTabBar({
   items,
   value,
@@ -113,14 +131,27 @@ export function SafeTabBar({
   onValueChange: (value: string) => void;
   tint?: string;
 }) {
+  const theme = useTeleDriveTheme();
+
   if (Platform.OS !== 'web' && liquidGlass?.TabBar && isLiquidGlassAvailable()) {
     const TabBar = liquidGlass.TabBar;
     return <TabBar items={items} value={value} onValueChange={onValueChange} tint={tint} />;
   }
   return (
-    <View style={styles.fallbackTabBar}>
+    <View
+      style={[
+        styles.fallbackTabBar,
+        {
+          backgroundColor: theme.isDark
+            ? 'rgba(28, 28, 26, 0.94)'
+            : 'rgba(247, 241, 229, 0.96)',
+          borderColor: theme.borderStrong,
+        },
+      ]}
+    >
       {items.map((item) => {
         const active = item.value === value;
+        const iconColor = active ? tint ?? theme.accent : theme.textMuted;
         return (
           <Pressable
             key={item.value}
@@ -129,16 +160,24 @@ export function SafeTabBar({
             accessibilityState={{ selected: active }}
             accessibilityLabel={item.accessibilityLabel ?? item.label}
             onPress={() => onValueChange(item.value)}
-            style={[
-              styles.fallbackTabItem,
-              active && { backgroundColor: tint ? `${tint}22` : '#F2E8D522' },
-            ]}
+            style={styles.fallbackTabItem}
           >
+            <View
+              style={[
+                styles.fallbackTabPill,
+                active && { backgroundColor: theme.accentTint },
+              ]}
+            >
+              {renderFallbackTabIcon(item.value, iconColor, active)}
+            </View>
             <Text
               numberOfLines={1}
               style={[
                 styles.fallbackTabLabel,
-                { color: active ? tint ?? '#F2E8D5' : '#9E9B93', fontWeight: active ? '600' : '500' },
+                {
+                  color: active ? theme.textPrimary : theme.textMuted,
+                  fontWeight: active ? '700' : '500',
+                },
               ]}
             >
               {item.label}
@@ -364,13 +403,22 @@ const styles = StyleSheet.create({
   },
   fallbackTabItem: {
     flex: 1,
+    minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    gap: 3,
     borderRadius: 999,
   },
+  fallbackTabPill: {
+    width: 56,
+    height: 30,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   fallbackTabLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
+    lineHeight: 14,
   },
   fallbackSegmented: {
     flexDirection: 'row',
