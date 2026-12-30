@@ -1,3 +1,9 @@
+import {
+  Backdrop,
+  Button,
+  Slider,
+  Switch,
+} from '@onlymoein/liquidglass-native';
 import { router } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React from 'react';
@@ -20,10 +26,6 @@ import {
   LiquidGlassSurface,
   PillSegmentedControl,
   PillSegmentedControlProps,
-  SafeBackdrop,
-  SafeButton,
-  SafeSlider,
-  SafeSwitch,
 } from '@/ui/components';
 import {
   TeleDriveElevation,
@@ -237,20 +239,7 @@ export function SettingsRow({
         pressed && interactive && { backgroundColor: theme.surfaceElevated },
       ]}
     >
-      {icon ? (
-        <View
-          style={[
-            styles.iconSlot,
-            {
-              backgroundColor: destructive ? theme.dangerSurface : theme.accentTint,
-              borderColor: destructive ? 'transparent' : theme.borderAccent,
-              borderWidth: StyleSheet.hairlineWidth,
-            },
-          ]}
-        >
-          {icon}
-        </View>
-      ) : null}
+      {icon ? <View style={styles.iconSlot}>{icon}</View> : null}
       <View style={styles.rowText}>
         <View style={[styles.labelLine, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
           <Text
@@ -350,7 +339,7 @@ export function SettingsSwitch({
   const theme = useTeleDriveTheme();
 
   return (
-    <SafeSwitch
+    <Switch
       checked={value}
       onCheckedChange={onValueChange}
       disabled={disabled}
@@ -591,7 +580,7 @@ export function SettingsSlider({
       </View>
 
       <View style={[styles.sliderHitArea, icon ? { marginStart: 36 } : undefined]}>
-        <SafeSlider
+        <Slider
           value={value}
           onValueChange={onValueChange}
           min={minimumValue}
@@ -646,7 +635,7 @@ export function SettingsActionButton({
   if (!icon) {
     return (
       <View style={styles.glassBtnWrap}>
-        <SafeButton
+        <Button
           label={label}
           variant={isPrimary ? 'filled' : 'glass'}
           size="large"
@@ -745,9 +734,13 @@ export function SettingsDialog({
       onRequestClose={onDismiss}
     >
       <View style={styles.dialogBackdrop}>
-        <SafeBackdrop
-          style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
-        />
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
         <LiquidGlassSurface
           variant="elevated"
@@ -903,44 +896,41 @@ const styles = StyleSheet.create({
     lineHeight: 37,
     fontWeight: '700',
     letterSpacing: -0.6,
-    paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 6,
+    paddingHorizontal: 4,
+    paddingTop: 4,
+    paddingBottom: 14,
     writingDirection: 'auto',
   },
   groupWrap: {
     gap: 8,
   },
   groupTitle: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 15,
     fontWeight: '600',
-    letterSpacing: 0.2,
-    paddingHorizontal: 20,
-    marginTop: 6,
+    letterSpacing: 0.6,
+    paddingHorizontal: 4,
+    marginTop: 4,
     writingDirection: 'auto',
   },
   groupFooter: {
     ...TeleDriveTypography.caption,
-    paddingHorizontal: 20,
+    paddingHorizontal: 4,
     writingDirection: 'auto',
   },
   groupCard: {
-    marginHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   row: {
-    minHeight: 60,
+    minHeight: 52,
     paddingHorizontal: TeleDriveSpacing.md,
     paddingVertical: 12,
     alignItems: 'center',
     gap: 14,
   },
   iconSlot: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    width: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

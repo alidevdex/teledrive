@@ -268,12 +268,6 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
             <DetailRow label={t.actions.type} value={fileRecord.extension.toUpperCase()} rtl={rtl} />
             <DetailRow label={t.actions.size} value={formatFileSize(fileRecord.sizeBytes)} rtl={rtl} />
             <DetailRow label={t.actions.location} value={locationName} rtl={rtl} />
-            <DetailRow
-              label={rtl ? 'التشفير' : 'Encryption'}
-              value={fileRecord.isEncrypted ? 'AES-256-GCM' : rtl ? 'غير مشفر' : 'Not encrypted'}
-              rtl={rtl}
-            />
-            <DetailRow label={t.actions.created} value={formatShortDate(fileRecord.createdAt)} rtl={rtl} />
             <DetailRow label={t.actions.modified} value={formatShortDate(fileRecord.modifiedAt)} rtl={rtl} />
             <DetailRow
               label={t.actions.lastOpened}

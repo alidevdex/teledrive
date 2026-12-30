@@ -1,7 +1,7 @@
+import { SegmentedControl } from '@onlymoein/liquidglass-native';
 import React, { useMemo } from 'react';
 
 import { useAppI18n } from '@/core/i18n';
-import { SafeSegmentedControl } from './liquidGlassCompat';
 
 export interface PillSegmentedControlProps<T extends string> {
   options: { key: T; label: string }[];
@@ -30,7 +30,7 @@ export function PillSegmentedControl<T extends string>({
   }, [options, rtl]);
 
   return (
-    <SafeSegmentedControl
+    <SegmentedControl
       items={items}
       value={selectedKey}
       disabled={disabled}

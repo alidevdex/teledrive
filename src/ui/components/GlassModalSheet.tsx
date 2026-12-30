@@ -1,5 +1,6 @@
+import { Backdrop } from '@onlymoein/liquidglass-native';
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -9,7 +10,6 @@ import {
   TeleDriveTypography,
   useTeleDriveTheme,
 } from '../tokens';
-import { SafeBackdrop } from './liquidGlassCompat';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
 
 export interface GlassModalSheetProps {
@@ -35,9 +35,13 @@ export function GlassModalSheet({ visible, title, onClose, children }: GlassModa
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <SafeBackdrop
-          style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
-        />
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <LiquidGlassSurface
           variant="elevated"

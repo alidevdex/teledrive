@@ -8,13 +8,38 @@ import {
   useTeleDriveTheme,
 } from '../tokens';
 
-import {
-  getLiquidGlassModule,
-  isLiquidGlassAvailable,
-  SafeBackdrop,
-} from './liquidGlassCompat';
+/**
+ * Load the native Liquid Glass module defensively.
+ *
+ * A static top-level import of @onlymoein/liquidglass-native throws during
+ * bundle evaluation when the native module is missing or fails to register
+ * (for example in a release build whose native side was not rebuilt after
+ * the dependency was added). Because this file is imported by the root
+ * layout, that throw crashes the app before the first screen renders.
+ * Guarding the require lets the app fall back to plain surfaces instead.
+ */
+type LiquidGlassNativeModule = {
+  Backdrop: React.ComponentType<{ style?: StyleProp<ViewStyle>; children?: React.ReactNode }>;
+  Glass: React.ComponentType<Record<string, unknown> & { children?: React.ReactNode }>;
+  GlassGroup: React.ComponentType<{ children?: React.ReactNode }>;
+  isLiquidGlassAvailable: () => boolean;
+};
 
-export { isLiquidGlassAvailable };
+let liquidGlass: LiquidGlassNativeModule | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  liquidGlass = require('@onlymoein/liquidglass-native') as LiquidGlassNativeModule;
+} catch {
+  liquidGlass = null;
+}
+
+export function isLiquidGlassAvailable(): boolean {
+  try {
+    return Boolean(liquidGlass?.isLiquidGlassAvailable?.());
+  } catch {
+    return false;
+  }
+}
 
 export interface LiquidGlassSurfaceProps {
   children: React.ReactNode;
@@ -39,8 +64,7 @@ export function LiquidGlassSurface({
   const material = TeleDriveGlassMaterials[variant];
   const theme = useTeleDriveTheme();
 
-  const liquidGlass = getLiquidGlassModule();
-  if (Platform.OS === 'web' || !liquidGlass?.Glass || !isLiquidGlassAvailable()) {
+  if (Platform.OS === 'web' || !liquidGlass || !isLiquidGlassAvailable()) {
     const fallbackBg =
       variant === 'cream'
         ? theme.accent
@@ -101,12 +125,15 @@ export function LiquidGlassBackdrop({
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTeleDriveTheme();
-  return <SafeBackdrop style={[{ backgroundColor: theme.bg }, style]}>{children}</SafeBackdrop>;
+  if (Platform.OS === 'web' || !liquidGlass || !isLiquidGlassAvailable()) {
+    return <View style={[{ backgroundColor: theme.bg }, style]}>{children}</View>;
+  }
+  const Backdrop = liquidGlass.Backdrop;
+  return <Backdrop style={[{ backgroundColor: theme.bg }, style]}>{children}</Backdrop>;
 }
 
 export function LiquidGlassGroup({ children }: { children?: React.ReactNode }) {
-  const liquidGlass = getLiquidGlassModule();
-  if (!liquidGlass?.GlassGroup) {
+  if (!liquidGlass) {
     return <>{children}</>;
   }
   const GlassGroup = liquidGlass.GlassGroup;

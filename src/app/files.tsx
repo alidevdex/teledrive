@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import {
   ArrowDownToLine,
   ArrowUpDown,
@@ -47,14 +47,6 @@ import {
   useTeleDriveTheme,
 } from '@/ui/tokens';
 
-const VALID_FILTER_CATEGORIES = new Set<FilesFilterCategory>([
-  'all',
-  'documents',
-  'images',
-  'videos',
-  'audio',
-]);
-
 /**
  * TeleDrive Files Screen
  *
@@ -65,22 +57,10 @@ const VALID_FILTER_CATEGORIES = new Set<FilesFilterCategory>([
 export default function TeleDriveFilesScreen() {
   const theme = useTeleDriveTheme();
   const { isArabic, rtl, t } = useAppI18n();
-  const params = useLocalSearchParams<{ category?: string }>();
-  const initialCategory: FilesFilterCategory =
-    params.category && VALID_FILTER_CATEGORIES.has(params.category as FilesFilterCategory)
-      ? (params.category as FilesFilterCategory)
-      : 'all';
   const [viewMode, setViewMode] = useState<FilesViewMode>('list');
   const [sortField, setSortField] = useState<FilesSortField>('name');
   const [sortDirection, setSortDirection] = useState<FilesSortDirection>('asc');
-  const [category, setCategory] = useState<FilesFilterCategory>(initialCategory);
-  const [prevParamCategory, setPrevParamCategory] = useState<string | undefined>(params.category);
-  if (params.category !== prevParamCategory) {
-    setPrevParamCategory(params.category);
-    if (params.category && VALID_FILTER_CATEGORIES.has(params.category as FilesFilterCategory)) {
-      setCategory(params.category as FilesFilterCategory);
-    }
-  }
+  const [category, setCategory] = useState<FilesFilterCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [folderTrailIds, setFolderTrailIds] = useState<string[]>([]);

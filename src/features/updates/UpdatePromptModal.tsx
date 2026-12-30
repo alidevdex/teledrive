@@ -1,3 +1,4 @@
+import { Backdrop } from '@onlymoein/liquidglass-native';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { ArrowDown } from 'lucide-react-native';
@@ -5,6 +6,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +16,7 @@ import {
 
 import { formatFileSize } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
-import { LiquidGlassSurface, SafeBackdrop } from '@/ui/components';
+import { LiquidGlassSurface } from '@/ui/components';
 import {
   TeleDriveIcons,
   TeleDriveRadii,
@@ -126,9 +128,13 @@ export function UpdatePromptModal() {
       }}
     >
       <View style={styles.scrim}>
-        <SafeBackdrop
-          style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
-        />
+        {Platform.OS === 'web' ? (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]} />
+        ) : (
+          <Backdrop
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          />
+        )}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => {

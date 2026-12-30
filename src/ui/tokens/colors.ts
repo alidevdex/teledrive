@@ -1,60 +1,54 @@
 /**
- * TeleDrive Color Tokens — Warm Cream, Deep Graphite, Muted Sage Green, Warm Gold
+ * TeleDrive Color Tokens — Cream Liquid Glass Identity
  *
- * High-contrast, restrained palette:
- * - Warm Cream (#F5EFE4) primary canvas
- * - Deep Graphite (#1B1D1B / #262A26) strong contrast surfaces and text
- * - Muted Sage Green (#3F614D / #84A98C) primary accent and selected states
- * - Warm Gold (#A87C32 / #D4AF6A) secondary accent used sparingly
+ * Deep Black (#111110), Graphite (#252522), Warm Cream (#F2E8D5),
+ * Sand (#D8C7A9), and Warm Gray (#858078).
+ * Zero olive, blue, purple, or random accent colors.
  */
 
 export const TeleDriveColors = {
   // Core background & surface hierarchy
-  deepBlack: '#131513',
-  voidBlack: '#131513',
-  obsidian: '#1B1D1B',
-  graphiteDark: '#1D201D',
-  graphite: '#262A26',
-  graphiteSoft: '#313631',
+  deepBlack: '#111110',
+  voidBlack: '#111110',
+  obsidian: '#181816',
+  graphiteDark: '#1C1C1A',
+  graphite: '#252522',
+  graphiteSoft: '#2E2E2A',
 
-  // Signature Warm Cream, Sage Green & Warm Gold accents
-  cream: '#F5EFE4',
-  sand: '#D2CAB9',
-  sage: '#3F614D',
-  sageLight: '#84A98C',
-  gold: '#A87C32',
-  goldLight: '#D4AF6A',
-  warmGray: '#6D716A',
-  creamGlow: 'rgba(132, 169, 140, 0.18)',
-  creamTint: 'rgba(63, 97, 77, 0.13)',
+  // Signature Cream & Sand brand accents
+  cream: '#F2E8D5',
+  sand: '#D8C7A9',
+  warmGray: '#858078',
+  creamGlow: 'rgba(242, 232, 213, 0.16)',
+  creamTint: 'rgba(242, 232, 213, 0.12)',
 
   // Translucent Liquid Glass materials
-  glassUltraThin: 'rgba(29, 32, 29, 0.50)',
-  glassRegular: 'rgba(29, 32, 29, 0.72)',
-  glassElevated: 'rgba(38, 42, 38, 0.88)',
-  glassCream: 'rgba(245, 239, 228, 0.16)',
-  glassScrim: 'rgba(12, 14, 12, 0.74)',
+  glassUltraThin: 'rgba(37, 37, 34, 0.44)',
+  glassRegular: 'rgba(37, 37, 34, 0.64)',
+  glassElevated: 'rgba(37, 37, 34, 0.80)',
+  glassCream: 'rgba(242, 232, 213, 0.14)',
+  glassScrim: 'rgba(17, 17, 16, 0.74)',
 
-  // Restrained highlights & hairline borders
-  rimHighlight: 'rgba(244, 239, 228, 0.16)',
-  rimSubtle: 'rgba(244, 239, 228, 0.09)',
-  rimCream: 'rgba(132, 169, 140, 0.36)',
+  // Restrained glass highlights & hairline borders
+  rimHighlight: 'rgba(242, 232, 213, 0.16)',
+  rimSubtle: 'rgba(242, 232, 213, 0.08)',
+  rimCream: 'rgba(242, 232, 213, 0.34)',
 
   // Text hierarchy
-  textPrimary: '#F4EFE4',
-  textSecondary: '#D2CAB9',
-  textTertiary: '#92968E',
-  textOnCream: '#1B1D1B',
+  textPrimary: '#F2E8D5',
+  textSecondary: '#D8C7A9',
+  textTertiary: '#858078',
+  textOnCream: '#111110',
 
-  // Semantic status
-  success: '#84A98C',
-  successSurface: 'rgba(132, 169, 140, 0.16)',
-  warning: '#D4AF6A',
-  warningSurface: 'rgba(212, 175, 106, 0.16)',
+  // Semantic status (harmonized with warm cream/sand/graphite)
+  success: '#D8C7A9',
+  successSurface: 'rgba(216, 199, 169, 0.14)',
+  warning: '#C9A86A',
+  warningSurface: 'rgba(201, 168, 106, 0.16)',
   danger: '#C4685E',
   dangerSurface: 'rgba(196, 104, 94, 0.16)',
-  info: '#92968E',
-  infoSurface: 'rgba(146, 150, 142, 0.16)',
+  info: '#858078',
+  infoSurface: 'rgba(133, 128, 120, 0.16)',
 } as const;
 
 export type TeleDriveColorToken = keyof typeof TeleDriveColors;

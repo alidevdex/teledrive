@@ -8,28 +8,12 @@
       ],
       "@/assets/*": [
         "./assets/*"
-      ],
-      "@teledrive/domain": [
-        "./packages/domain/src/index.ts"
-      ],
-      "@teledrive/shared-utils": [
-        "./packages/shared-utils/src/index.ts"
-      ],
-      "@teledrive/shared-utils/*": [
-        "./packages/shared-utils/src/*"
-      ],
-      "@teledrive/backup-format": [
-        "./packages/backup-format/src/index.ts"
-      ],
-      "@teledrive/backup-format/*": [
-        "./packages/backup-format/src/*"
       ]
     }
   },
   "include": [
     "**/*.ts",
     "**/*.tsx",
-    "packages/**/*.ts",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],

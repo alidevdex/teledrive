@@ -25,11 +25,3 @@ export {
   PillSegmentedControl,
   type PillSegmentedControlProps,
 } from './PillSegmentedControl';
-export {
-  SafeBackdrop,
-  SafeButton,
-  SafeSegmentedControl,
-  SafeSlider,
-  SafeSwitch,
-  SafeTabBar,
-} from './liquidGlassCompat';
