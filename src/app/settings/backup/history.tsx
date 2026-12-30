@@ -1,6 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
 import {
-  CheckCircle2,
   Download,
   Eye,
   FileUp,

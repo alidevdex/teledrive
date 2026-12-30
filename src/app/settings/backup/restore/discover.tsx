@@ -7,12 +7,12 @@ import { RestoreEngine, RestoreSessionStore } from '@/backup/RestoreEngine';
 import { BACKUP_FORMAT_VERSION, BackupRecord, DiscoveryResult } from '@/backup/types';
 import { formatFileSize, formatShortDate } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
+import { isWebPreviewMode, PREVIEW_BACKUP_RECORDS } from '@/core/webPreviewData';
 import {
   formatBackupDestination,
   formatVerificationStatus,
 } from '@/features/backup/backupFormatters';
 import {
-  SettingsActionButton,
   SettingsBanner,
   SettingsDivider,
   SettingsGroup,
@@ -43,6 +43,14 @@ export default function DiscoverBackupsScreen() {
     setLoading(true);
     setSelectionError(null);
     try {
+      if (isWebPreviewMode()) {
+        setDiscovery({
+          backups: PREVIEW_BACKUP_RECORDS,
+          telegramConnected: true,
+          channelAvailable: true,
+        });
+        return;
+      }
       const result = await RestoreEngine.discoverBackups();
       setDiscovery(result);
     } catch (error) {
@@ -94,7 +102,7 @@ export default function DiscoverBackupsScreen() {
         <SettingsRow
           icon={
             <RefreshCw
-              size={20}
+              size={19}
               color={theme.accent}
               strokeWidth={TeleDriveIcons.strokeWidth}
             />
@@ -109,7 +117,7 @@ export default function DiscoverBackupsScreen() {
         <SettingsNavigationRow
           icon={
             <FolderArchive
-              size={20}
+              size={19}
               color={theme.accent}
               strokeWidth={TeleDriveIcons.strokeWidth}
             />
@@ -145,7 +153,7 @@ export default function DiscoverBackupsScreen() {
             <React.Fragment key={rec.id}>
               <SettingsNavigationRow
                 label={rec.name}
-                subtitle={`${formatShortDate(rec.createdAt)} · ${formatFileSize(rec.sizeBytes)} · ${formatBackupDestination(rec.destination, t)} · ${formatVerificationStatus(rec.verificationStatus, t)}`}
+                subtitle={`${formatShortDate(rec.createdAt)} · ${formatFileSize(rec.sizeBytes)} · v${rec.formatVersion} · ${formatBackupDestination(rec.destination, t)} · ${formatVerificationStatus(rec.verificationStatus, t)}`}
                 onPress={() => handleSelectBackup(rec)}
               />
               {idx < discovery.backups.length - 1 ? <SettingsDivider /> : null}
@@ -153,12 +161,6 @@ export default function DiscoverBackupsScreen() {
           ))}
         </SettingsGroup>
       )}
-
-      <SettingsActionButton
-        label={t.backup.importLocalBackup}
-        variant="secondary"
-        onPress={() => router.push('/settings/backup/restore/import')}
-      />
     </SettingsSubmenuLayout>
   );
 }

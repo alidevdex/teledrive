@@ -6,6 +6,8 @@ import {
   FolderInput,
   FolderOpen,
   Info,
+  LayoutGrid,
+  List,
   Pencil,
   Share2,
   Trash2,
@@ -77,6 +79,7 @@ export default function TeleDriveHomeScreen() {
   const previewMode = isWebPreviewMode();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [recentViewMode, setRecentViewMode] = useState<'list' | 'grid'>('list');
   const [selectedFile, setSelectedFile] = useState<HomeFileItem | null>(null);
   const [actionTarget, setActionTarget] = useState<FileActionTarget | null>(null);
   const [actionMode, setActionMode] = useState<FileActionMode>(null);
@@ -317,19 +320,70 @@ export default function TeleDriveHomeScreen() {
           {/* Recent Files / Minimal Empty State */}
           <View style={styles.section}>
             {files.length > 0 ? (
-              <Text
+              <View
                 style={[
-                  styles.sectionTitle,
-                  { color: theme.accentSecondary, textAlign: rtl ? 'right' : 'left' },
+                  styles.sectionHeaderRow,
+                  { flexDirection: rtl ? 'row-reverse' : 'row' },
                 ]}
               >
-                {t.home.recentTitle}
-              </Text>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    { color: theme.accentSecondary, textAlign: rtl ? 'right' : 'left' },
+                  ]}
+                >
+                  {t.home.recentTitle}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    recentViewMode === 'list'
+                      ? isArabic
+                        ? 'عرض شبكي'
+                        : 'Grid view'
+                      : isArabic
+                        ? 'عرض قائمة'
+                        : 'List view'
+                  }
+                  onPress={() =>
+                    setRecentViewMode((prev) => (prev === 'list' ? 'grid' : 'list'))
+                  }
+                  style={({ pressed }) => [
+                    styles.viewToggleBtn,
+                    {
+                      backgroundColor: pressed ? theme.surfaceMuted : theme.surface,
+                      borderColor: theme.borderSubtle,
+                    },
+                  ]}
+                >
+                  {recentViewMode === 'list' ? (
+                    <LayoutGrid
+                      size={16}
+                      color={theme.accent}
+                      strokeWidth={TeleDriveIcons.strokeWidth}
+                    />
+                  ) : (
+                    <List
+                      size={16}
+                      color={theme.accent}
+                      strokeWidth={TeleDriveIcons.strokeWidth}
+                    />
+                  )}
+                </Pressable>
+              </View>
             ) : null}
             <RecentFilesList
               files={filteredFiles}
               searchQuery={searchQuery}
-              onOpenFile={(file) => setSelectedFile(file)}
+              viewMode={recentViewMode}
+              onOpenFile={(file) => {
+                if (previewMode) {
+                  setActionTarget({ kind: 'file', id: file.id });
+                  setActionMode('details');
+                } else {
+                  void openFile(file.id);
+                }
+              }}
               onOpenMenu={(file) => setSelectedFile(file)}
             />
           </View>
@@ -564,9 +618,22 @@ const styles = StyleSheet.create({
   section: {
     gap: TeleDriveSpacing.xs,
   },
+  sectionHeaderRow: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: TeleDriveSpacing.sm,
+  },
   sectionTitle: {
     ...TeleDriveTypography.callout,
     fontWeight: '600',
     writingDirection: 'auto',
+  },
+  viewToggleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: TeleDriveRadii.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

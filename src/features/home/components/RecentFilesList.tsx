@@ -23,6 +23,7 @@ import { HomeFileItem } from '../types';
 export interface RecentFilesListProps {
   files: HomeFileItem[];
   searchQuery: string;
+  viewMode?: 'list' | 'grid';
   onOpenFile: (file: HomeFileItem) => void;
   onOpenMenu: (file: HomeFileItem) => void;
   onAddFiles?: () => void;
@@ -49,11 +50,12 @@ function renderFileTypeIcon(category: HomeFileItem['category'], color: string) {
 }
 
 /**
- * Organized list of recent files with a minimal, non-promotional empty state.
+ * Organized list/grid of recent files with a minimal, non-promotional empty state.
  */
 export function RecentFilesList({
   files,
   searchQuery,
+  viewMode = 'list',
   onOpenFile,
   onOpenMenu,
   onAddFiles,
@@ -95,6 +97,89 @@ export function RecentFilesList({
             </Text>
           </Pressable>
         ) : null}
+      </View>
+    );
+  }
+
+  if (viewMode === 'grid') {
+    return (
+      <View style={[styles.grid, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
+        {files.map((file) => (
+          <View
+            key={file.id}
+            style={[
+              styles.gridCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.borderSubtle,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.gridHeader,
+                { flexDirection: rtl ? 'row-reverse' : 'row' },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${file.name}.${file.extension}`}
+                onPress={() => onOpenFile(file)}
+                style={({ pressed }) => [
+                  styles.typeBox,
+                  { backgroundColor: theme.surfaceElevated },
+                  pressed && { opacity: 0.72 },
+                ]}
+              >
+                {renderFileTypeIcon(file.category, theme.accent)}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${file.name} options`}
+                hitSlop={8}
+                onPress={() => onOpenMenu(file)}
+                style={({ pressed }) => [
+                  styles.moreBtn,
+                  pressed && { backgroundColor: theme.surfaceMuted },
+                ]}
+              >
+                <MoreVertical
+                  size={18}
+                  color={theme.textMuted}
+                  strokeWidth={TeleDriveIcons.strokeWidth}
+                />
+              </Pressable>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${file.name}.${file.extension}`}
+              onPress={() => onOpenFile(file)}
+              style={({ pressed }) => [
+                styles.gridBody,
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.fileName,
+                  { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' },
+                ]}
+              >
+                {file.name}.{file.extension}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.fileMeta,
+                  { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' },
+                ]}
+              >
+                {file.sizeLabel} · {file.modifiedAt}
+              </Text>
+            </Pressable>
+          </View>
+        ))}
       </View>
     );
   }
@@ -166,6 +251,24 @@ export function RecentFilesList({
 const styles = StyleSheet.create({
   list: {
     gap: TeleDriveSpacing.xs,
+  },
+  grid: {
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  gridCard: {
+    width: '48.2%',
+    borderRadius: TeleDriveRadii.md,
+    borderWidth: 1,
+    padding: TeleDriveSpacing.sm,
+    gap: 10,
+  },
+  gridHeader: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  gridBody: {
+    gap: 3,
   },
   row: {
     alignItems: 'center',
