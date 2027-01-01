@@ -32,13 +32,7 @@ import {
   SettingsRow,
 } from '@/features/profile/components/SettingsPrimitives';
 import {
-  LiquidGlassBackdrop,
-  TeleDriveBottomNav,
-  TeleDriveUploadAction,
-} from '@/ui/components';
-import {
   TeleDriveIcons,
-  TeleDriveRadii,
   TeleDriveSpacing,
   TeleDriveTypography,
   useTeleDriveTheme,
@@ -243,7 +237,6 @@ export default function TeleDriveProfileScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <LiquidGlassBackdrop style={styles.backdrop}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -322,15 +315,13 @@ export default function TeleDriveProfileScreen() {
                 style={[
                   styles.searchBox,
                   {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.isDark ? 'transparent' : theme.borderSubtle,
-                    borderWidth: theme.isDark ? 0 : StyleSheet.hairlineWidth,
+                    backgroundColor: theme.surfaceElevated,
                     flexDirection: rtl ? 'row-reverse' : 'row',
                   },
                 ]}
               >
                 <Search
-                  size={18}
+                  size={24}
                   color={theme.textMuted}
                   strokeWidth={TeleDriveIcons.strokeWidth}
                 />
@@ -394,19 +385,12 @@ export default function TeleDriveProfileScreen() {
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </LiquidGlassBackdrop>
-
-      <TeleDriveUploadAction />
-      <TeleDriveBottomNav activeKey="profile" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-  },
-  backdrop: {
     flex: 1,
   },
   flex: {
@@ -419,10 +403,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 680,
     alignSelf: 'center',
-    gap: TeleDriveSpacing.md,
+    gap: TeleDriveSpacing.lg,
+    paddingHorizontal: TeleDriveSpacing.md,
   },
   identityCard: {
-    marginHorizontal: 16,
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 14,
@@ -452,13 +436,13 @@ const styles = StyleSheet.create({
   identitySubtitle: {
     ...TeleDriveTypography.caption,
   },
+  // Material 3 search bar.
   searchBox: {
-    marginHorizontal: 16,
-    height: 46,
-    borderRadius: TeleDriveRadii.pill,
+    height: 56,
+    borderRadius: 28,
     paddingHorizontal: 16,
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
   searchInput: {
     flex: 1,

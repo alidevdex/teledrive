@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useAppI18n } from '@/core/i18n';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import {
   TeleDriveSpacing,
   TeleDriveTypography,
@@ -33,6 +34,7 @@ export function TeleDriveCinematicSplash({
 }: TeleDriveCinematicSplashProps) {
   const theme = useTeleDriveTheme();
   const { isArabic } = useAppI18n();
+  const reducedMotion = useReducedMotion();
   const containerOpacity = useSharedValue(1);
   const symbolOpacity = useSharedValue(0);
   const symbolScale = useSharedValue(0.95);
@@ -46,6 +48,11 @@ export function TeleDriveCinematicSplash({
   useEffect(() => {
     if (!visible) return;
     finishedRef.current = false;
+    if (reducedMotion) {
+      symbolOpacity.value = 1;
+      symbolScale.value = 1;
+      return;
+    }
     symbolOpacity.value = withTiming(1, {
       duration: 380,
       easing: Easing.out(Easing.cubic),
@@ -54,7 +61,7 @@ export function TeleDriveCinematicSplash({
       duration: 420,
       easing: Easing.out(Easing.cubic),
     });
-  }, [visible, symbolOpacity, symbolScale]);
+  }, [visible, reducedMotion, symbolOpacity, symbolScale]);
 
   useEffect(() => {
     if (!visible || !appReady) return;
@@ -63,6 +70,10 @@ export function TeleDriveCinematicSplash({
       finishedRef.current = true;
       onFinishRef.current();
     };
+    if (reducedMotion) {
+      finishOnce();
+      return;
+    }
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     const timer = setTimeout(() => {
       containerOpacity.value = withTiming(
@@ -75,12 +86,12 @@ export function TeleDriveCinematicSplash({
         },
       );
       fallbackTimer = setTimeout(finishOnce, 480);
-    }, 1500);
+    }, 900);
     return () => {
       clearTimeout(timer);
       if (fallbackTimer) clearTimeout(fallbackTimer);
     };
-  }, [visible, appReady, containerOpacity]);
+  }, [visible, appReady, reducedMotion, containerOpacity]);
 
   const containerStyle = useAnimatedStyle(() => ({
     opacity: containerOpacity.value,

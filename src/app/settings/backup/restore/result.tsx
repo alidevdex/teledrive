@@ -50,7 +50,9 @@ export default function RestoreResultScreen() {
               value={
                 result.status === 'completed'
                   ? t.backup.stageCompleted
-                  : t.backup.stageFailed
+                  : result.status === 'partial'
+                    ? t.backup.stagePartial
+                    : t.backup.stageFailed
               }
             />
             <SettingsDivider />

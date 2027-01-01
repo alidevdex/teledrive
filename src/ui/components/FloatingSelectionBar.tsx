@@ -1,10 +1,12 @@
+import { X } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppI18n } from '@/core/i18n';
 import {
   TeleDriveElevation,
+  TeleDriveIcons,
   TeleDriveRadii,
   TeleDriveSpacing,
   TeleDriveTypography,
@@ -17,6 +19,7 @@ export interface SelectionAction {
   label: string;
   icon: React.ReactNode;
   destructive?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }
 
@@ -24,25 +27,38 @@ export interface FloatingSelectionBarProps {
   selectedCount: number;
   selectedLabel: string;
   actions: SelectionAction[];
+  /** Total selectable items; "Select all" hides once everything is selected. */
+  totalCount?: number;
+  /** A bulk action is running: every control is disabled, spinner shown. */
+  busy?: boolean;
   onSelectAll?: () => void;
   onClear: () => void;
 }
 
 /**
- * Floating Liquid Glass selection control bar for batch file operations.
+ * Material 3 contextual selection toolbar in the cream Liquid Glass
+ * identity: close (clear) button, selected count, select-all, then the
+ * valid bulk actions as 48dp icon buttons. Destructive actions sit in a
+ * tinted error container; unavailable actions are disabled, not hidden
+ * behind a tap that fails.
  */
 export function FloatingSelectionBar({
   selectedCount,
   selectedLabel,
   actions,
+  totalCount,
+  busy = false,
   onSelectAll,
   onClear,
 }: FloatingSelectionBarProps) {
   const insets = useSafeAreaInsets();
   const { rtl, t } = useAppI18n();
   const theme = useTeleDriveTheme();
+  const rowDirection = rtl ? 'row-reverse' : 'row';
 
   if (selectedCount <= 0) return null;
+
+  const allSelected = totalCount !== undefined && selectedCount >= totalCount;
 
   return (
     <View
@@ -61,60 +77,84 @@ export function FloatingSelectionBar({
           { borderColor: theme.borderAccent },
         ]}
       >
-        <View
-          style={[
-            styles.row,
-            { flexDirection: rtl ? 'row-reverse' : 'row' },
-          ]}
-        >
-          <View
-            style={[
-              styles.leftGroup,
-              { flexDirection: rtl ? 'row-reverse' : 'row' },
-            ]}
-          >
+        <View style={[styles.row, { flexDirection: rowDirection }]}>
+          <View style={[styles.leftGroup, { flexDirection: rowDirection }]}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.files.clearSelection}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
               onPress={onClear}
-              style={[
-                styles.countPill,
-                {
-                  backgroundColor: theme.accentTint,
-                  borderColor: theme.borderAccent,
-                },
+              style={({ pressed }) => [
+                styles.iconButton,
+                pressed && { backgroundColor: theme.accentTint },
+                busy && styles.disabled,
               ]}
             >
-              <Text style={[styles.countText, { color: theme.accent }]}>
-                {selectedCount} {selectedLabel}
-              </Text>
+              <X
+                size={TeleDriveIcons.size.md}
+                color={theme.textPrimary}
+                strokeWidth={TeleDriveIcons.strokeWidth}
+              />
             </Pressable>
-            {onSelectAll ? (
-              <Pressable onPress={onSelectAll} style={styles.selectAllBtn}>
-                <Text style={[styles.selectAllText, { color: theme.textSecondary }]}>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.countText, { color: theme.textPrimary }]}
+            >
+              {selectedCount} {selectedLabel}
+            </Text>
+            {onSelectAll && !allSelected ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.files.selectAll}
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={onSelectAll}
+                style={({ pressed }) => [
+                  styles.selectAllBtn,
+                  pressed && { backgroundColor: theme.accentTint },
+                  busy && styles.disabled,
+                ]}
+              >
+                <Text style={[styles.selectAllText, { color: theme.accentSecondary }]}>
                   {t.files.selectAll}
                 </Text>
               </Pressable>
             ) : null}
           </View>
-          <View
-            style={[
-              styles.actions,
-              { flexDirection: rtl ? 'row-reverse' : 'row' },
-            ]}
-          >
-            {actions.map((action) => (
-              <Pressable
-                key={action.key}
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                onPress={action.onPress}
-                style={({ pressed }) => [
-                  styles.actionButton,
-                  pressed && { backgroundColor: theme.accentTint },
-                ]}
-              >
-                {action.icon}
-              </Pressable>
-            ))}
+
+          <View style={[styles.actions, { flexDirection: rowDirection }]}>
+            {busy ? (
+              <ActivityIndicator size="small" color={theme.accent} />
+            ) : null}
+            {actions.map((action) => {
+              const disabled = busy || action.disabled === true;
+              return (
+                <Pressable
+                  key={action.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  accessibilityState={{ disabled }}
+                  disabled={disabled}
+                  onPress={action.onPress}
+                  style={({ pressed }) => [
+                    styles.iconButton,
+                    action.destructive && {
+                      backgroundColor: theme.dangerSurface,
+                    },
+                    pressed &&
+                      !disabled && {
+                        backgroundColor: action.destructive
+                          ? theme.dangerSurface
+                          : theme.accentTint,
+                      },
+                    disabled && styles.disabled,
+                  ]}
+                >
+                  {action.icon}
+                </Pressable>
+              );
+            })}
           </View>
         </View>
       </LiquidGlassSurface>
@@ -131,46 +171,49 @@ const styles = StyleSheet.create({
   },
   bar: {
     width: '100%',
-    maxWidth: 460,
-    paddingHorizontal: TeleDriveSpacing.sm,
-    paddingVertical: TeleDriveSpacing.xs,
+    maxWidth: 520,
+    paddingHorizontal: TeleDriveSpacing.xs,
+    paddingVertical: TeleDriveSpacing.xxs,
   },
   row: {
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: TeleDriveSpacing.sm,
-  },
-  countPill: {
-    paddingHorizontal: TeleDriveSpacing.sm,
-    paddingVertical: 6,
-    borderRadius: TeleDriveRadii.pill,
-    borderWidth: 1,
-  },
-  countText: {
-    ...TeleDriveTypography.caption,
-    fontVariant: ['tabular-nums'],
+    gap: TeleDriveSpacing.xs,
   },
   leftGroup: {
     alignItems: 'center',
-    gap: 6,
+    gap: TeleDriveSpacing.xxs,
+    flexShrink: 1,
+  },
+  countText: {
+    ...TeleDriveTypography.callout,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    writingDirection: 'auto',
   },
   selectAllBtn: {
-    paddingHorizontal: TeleDriveSpacing.xs,
-    paddingVertical: 6,
+    minHeight: 48,
+    paddingHorizontal: TeleDriveSpacing.sm,
+    borderRadius: TeleDriveRadii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   selectAllText: {
-    ...TeleDriveTypography.caption,
+    ...TeleDriveTypography.callout,
     fontWeight: '600',
   },
   actions: {
     alignItems: 'center',
-    gap: 4,
+    gap: TeleDriveSpacing.xxs,
   },
-  actionButton: {
-    width: 40,
-    height: 40,
+  iconButton: {
+    width: 48,
+    height: 48,
     borderRadius: TeleDriveRadii.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  disabled: {
+    opacity: 0.38,
   },
 });

@@ -336,7 +336,7 @@ export default function UploadDownloadSettingsScreen() {
                     ]}
                   >
                     <Trash2
-                      size={17}
+                      size={20}
                       color={theme.danger}
                       strokeWidth={TeleDriveIcons.strokeWidth}
                     />
@@ -350,7 +350,7 @@ export default function UploadDownloadSettingsScreen() {
         <SettingsActionButton
           icon={
             <FolderPlus
-              size={18}
+              size={20}
               color={theme.textPrimary}
               strokeWidth={TeleDriveIcons.strokeWidth}
             />

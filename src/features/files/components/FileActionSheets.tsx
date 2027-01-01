@@ -1,6 +1,7 @@
 import { Check, Folder } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,6 +17,12 @@ import { useTeleDriveState } from '@/core/AppStateProvider';
 import { formatFileSize, formatShortDate } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
 import { GlassModalSheet, LiquidGlassSurface } from '@/ui/components';
+import {
+  countFolderContents,
+  invalidMoveDestinationIds,
+  runBulk,
+  type BulkResult,
+} from '../fileActions';
 import {
   TeleDriveElevation,
   TeleDriveIcons,
@@ -36,13 +43,23 @@ export interface FileActionSheetsProps {
   target: FileActionTarget | null;
   mode: FileActionMode;
   onClose: () => void;
+  /** When set with mode="move", every target is moved (bulk move). */
+  bulkMoveTargets?: FileActionTarget[] | null;
+  /** Bulk move finished (possibly partially); failed ids stay selected. */
+  onBulkMoveComplete?: (result: BulkResult) => void;
 }
 
 /**
  * Shared Rename, Move, and Details sheets for Home, Files, and Recent.
  * Backed directly by VaultRepository actions in AppStateProvider.
  */
-export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProps) {
+export function FileActionSheets({
+  target,
+  mode,
+  onClose,
+  bulkMoveTargets,
+  onBulkMoveComplete,
+}: FileActionSheetsProps) {
   const theme = useTeleDriveTheme();
   const { rtl, t } = useAppI18n();
   const { files, folders, renameFile, renameFolder, moveFile, moveFolder } =
@@ -69,44 +86,92 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
     setDraftName(currentName);
   }
 
-  // Exclude self and descendants when moving a folder
-  const validMoveDestinations = useMemo(() => {
-    if (!target || mode !== 'move') return [];
-    if (target.kind === 'file') return folders;
+  const isBulkMove = mode === 'move' && (bulkMoveTargets?.length ?? 0) > 0;
+  const moveTargets: FileActionTarget[] = isBulkMove
+    ? (bulkMoveTargets as FileActionTarget[])
+    : target
+      ? [target]
+      : [];
 
-    const excluded = new Set<string>([target.id]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const f of folders) {
-        if (f.parentId && excluded.has(f.parentId) && !excluded.has(f.id)) {
-          excluded.add(f.id);
-          changed = true;
-        }
-      }
-    }
+  // Exclude selected folders and their descendants as destinations
+  // (moving a folder into itself or its child would create a cycle).
+  const validMoveDestinations = useMemo(() => {
+    if (mode !== 'move' || moveTargets.length === 0) return [];
+    const excluded = invalidMoveDestinationIds(
+      moveTargets.filter((item) => item.kind === 'folder').map((item) => item.id),
+      folders,
+    );
     return folders.filter((f) => !excluded.has(f.id));
-  }, [target, mode, folders]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, bulkMoveTargets, target, folders]);
+
+  const [busy, setBusy] = useState(false);
 
   const handleRenameSubmit = async () => {
     const trimmed = draftName.trim();
-    if (!trimmed || !target) return;
-    if (target.kind === 'file') {
-      await renameFile(target.id, trimmed);
-    } else {
-      await renameFolder(target.id, trimmed);
+    if (!trimmed || !target || busy) return;
+    setBusy(true);
+    try {
+      if (target.kind === 'file') {
+        await renameFile(target.id, trimmed);
+      } else {
+        await renameFolder(target.id, trimmed);
+      }
+      onClose();
+    } catch (error) {
+      Alert.alert(
+        t.actions.renameFailedTitle,
+        error instanceof Error ? error.message : t.actions.renameFailedTitle,
+      );
+    } finally {
+      setBusy(false);
     }
-    onClose();
   };
 
   const handleMoveSelect = async (destFolderId: string | null) => {
-    if (!target) return;
-    if (target.kind === 'file') {
-      await moveFile(target.id, destFolderId);
-    } else {
-      await moveFolder(target.id, destFolderId);
+    if (moveTargets.length === 0 || busy) return;
+    // Single target already in this location: nothing real to do.
+    if (!isBulkMove && destFolderId === currentParentId) {
+      onClose();
+      return;
     }
-    onClose();
+    setBusy(true);
+    try {
+      const byId = new Map(moveTargets.map((item) => [item.id, item]));
+      const result = await runBulk(
+        moveTargets.map((item) => item.id),
+        async (id) => {
+          const item = byId.get(id);
+          if (!item) return;
+          if (item.kind === 'file') await moveFile(id, destFolderId);
+          else await moveFolder(id, destFolderId);
+        },
+      );
+      onClose();
+      if (isBulkMove) {
+        onBulkMoveComplete?.(result);
+        if (result.failed.length > 0 && result.succeededIds.length > 0) {
+          Alert.alert(
+            t.files.bulkPartialTitle,
+            t.files.bulkPartialBody(result.succeededIds.length, result.failed.length),
+          );
+        } else if (result.failed.length > 0) {
+          const first = result.failed[0]?.error;
+          Alert.alert(
+            t.actions.moveFailedTitle,
+            first instanceof Error ? first.message : t.actions.moveFailedTitle,
+          );
+        }
+      } else if (result.failed.length > 0) {
+        const first = result.failed[0]?.error;
+        Alert.alert(
+          t.actions.moveFailedTitle,
+          first instanceof Error ? first.message : t.actions.moveFailedTitle,
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const locationName =
@@ -174,11 +239,13 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: busy || !draftName.trim() }}
+                disabled={busy || !draftName.trim()}
                 onPress={handleRenameSubmit}
                 style={[
                   styles.confirmBtn,
                   { backgroundColor: theme.accent },
-                  !draftName.trim() && styles.confirmBtnDisabled,
+                  (busy || !draftName.trim()) && styles.confirmBtnDisabled,
                 ]}
               >
                 <Text style={[styles.confirmText, { color: theme.onAccent }]}>
@@ -192,8 +259,15 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
 
       {/* Move Destination Sheet */}
       <GlassModalSheet
-        visible={mode === 'move' && (fileRecord !== null || folderRecord !== null)}
-        title={t.actions.moveTo}
+        visible={
+          mode === 'move' &&
+          (isBulkMove || fileRecord !== null || folderRecord !== null)
+        }
+        title={
+          isBulkMove
+            ? `${t.actions.moveTo} · ${moveTargets.length} ${t.files.selected}`
+            : t.actions.moveTo
+        }
         onClose={onClose}
       >
         <ScrollView style={styles.moveList} showsVerticalScrollIndicator={false}>
@@ -214,7 +288,7 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
             <Text style={[styles.moveLabel, { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' }]}>
               {t.actions.myDriveRoot}
             </Text>
-            {currentParentId === null ? (
+            {!isBulkMove && currentParentId === null ? (
               <Check
                 size={16}
                 color={theme.accent}
@@ -245,7 +319,7 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
               >
                 {dest.name}
               </Text>
-              {currentParentId === dest.id ? (
+              {!isBulkMove && currentParentId === dest.id ? (
                 <Check
                   size={16}
                   color={theme.accent}
@@ -269,8 +343,8 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
             <DetailRow label={t.actions.size} value={formatFileSize(fileRecord.sizeBytes)} rtl={rtl} />
             <DetailRow label={t.actions.location} value={locationName} rtl={rtl} />
             <DetailRow
-              label={rtl ? 'التشفير' : 'Encryption'}
-              value={fileRecord.isEncrypted ? 'AES-256-GCM' : rtl ? 'غير مشفر' : 'Not encrypted'}
+              label={t.actions.encryption}
+              value={fileRecord.isEncrypted ? 'AES-256-GCM' : t.actions.notEncrypted}
               rtl={rtl}
             />
             <DetailRow label={t.actions.created} value={formatShortDate(fileRecord.createdAt)} rtl={rtl} />
@@ -289,14 +363,23 @@ export function FileActionSheets({ target, mode, onClose }: FileActionSheetsProp
           <View style={styles.detailsGrid}>
             <DetailRow label={t.actions.type} value={t.actions.folder} rtl={rtl} />
             <DetailRow label={t.actions.location} value={locationName} rtl={rtl} />
-            <DetailRow
-              label={t.actions.items}
-              value={String(
-                files.filter((f) => f.folderId === folderRecord.id).length +
-                  folders.filter((f) => f.parentId === folderRecord.id).length,
-              )}
-              rtl={rtl}
-            />
+            {(() => {
+              const contents = countFolderContents(folderRecord.id, files, folders);
+              return (
+                <>
+                  <DetailRow
+                    label={t.actions.items}
+                    value={String(contents.fileCount + contents.folderCount)}
+                    rtl={rtl}
+                  />
+                  <DetailRow
+                    label={t.actions.totalSize}
+                    value={formatFileSize(contents.totalSizeBytes)}
+                    rtl={rtl}
+                  />
+                </>
+              );
+            })()}
             <DetailRow label={t.actions.created} value={formatShortDate(folderRecord.createdAt)} rtl={rtl} />
             <DetailRow label={t.actions.modified} value={formatShortDate(folderRecord.modifiedAt)} rtl={rtl} />
           </View>

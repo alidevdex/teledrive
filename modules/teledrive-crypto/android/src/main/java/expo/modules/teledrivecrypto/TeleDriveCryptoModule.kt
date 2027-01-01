@@ -18,9 +18,8 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Arrays
 import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
@@ -43,7 +42,13 @@ class TeleDriveCryptoModule : Module() {
     private const val BACKUP_MAGIC = "TELEDRIVE_BACKUP"
     private const val BACKUP_FORMAT_VERSION = 1
     private const val BACKUP_KDF = "PBKDF2-HMAC-SHA256"
-    private const val BACKUP_KDF_ITERATIONS = 120_000
+    // OWASP-recommended PBKDF2-HMAC-SHA256 work factor for new backups.
+    // Readers honour the iteration count stored in each envelope/bundle, so
+    // backups created with the previous 120_000 factor remain readable.
+    private const val BACKUP_KDF_ITERATIONS = 600_000
+    // Upper bound accepted from an untrusted envelope/bundle: prevents a
+    // crafted file from hanging restore with an absurd derivation cost.
+    private const val MAX_BACKUP_KDF_ITERATIONS = 2_000_000
     private const val MAX_BACKUP_INSPECT_BYTES = 64L * 1024L * 1024L
     private const val RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
   }
@@ -70,40 +75,25 @@ class TeleDriveCryptoModule : Module() {
       val inputFile = resolveSafeFile(inputPath)
       val outputFile = resolveSafeFile(outputPath)
       require(inputFile.exists() && inputFile.isFile) { "Plaintext file missing" }
+      require(inputFile.canonicalPath != outputFile.canonicalPath) {
+        "Encrypted output must differ from plaintext input"
+      }
 
       val secretKey = getOrCreateVaultKey()
+      // Fresh 96-bit SecureRandom nonce for every file: never reused with
+      // the vault key, and the 128-bit GCM tag is appended by doFinal().
       val iv = ByteArray(GCM_IV_LENGTH_BYTES).also { SecureRandom().nextBytes(it) }
       val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
         init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
       }
 
-      val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
-      try {
-        outputFile.parentFile?.mkdirs()
-        FileInputStream(inputFile).use { input ->
-          FileOutputStream(tempOut).use { fos ->
-            CipherOutputStream(fos, cipher).use { cos ->
-              val buffer = ByteArray(BUFFER_SIZE)
-              var read = input.read(buffer)
-              while (read != -1) {
-                cos.write(buffer, 0, read)
-                read = input.read(buffer)
-              }
-            }
-          }
-        }
-        if (outputFile.exists()) outputFile.delete()
-        check(tempOut.renameTo(outputFile)) { "Failed to commit encrypted artifact" }
-      } catch (t: Throwable) {
-        tempOut.delete()
-        throw t
-      }
-
+      val plaintextBytes = streamCipherToTempFile(inputFile, outputFile, cipher)
       mapOf(
         "algorithm" to "AES-256-GCM",
         "ivBase64" to Base64.encodeToString(iv, Base64.NO_WRAP),
         "keyAlias" to VAULT_KEY_ALIAS,
-        "encryptedBytes" to outputFile.length()
+        "plaintextBytes" to plaintextBytes.toDouble(),
+        "encryptedBytes" to outputFile.length().toDouble()
       )
     }
 
@@ -111,48 +101,57 @@ class TeleDriveCryptoModule : Module() {
       val inputFile = resolveSafeFile(inputPath)
       val outputFile = resolveSafeFile(outputPath)
       require(inputFile.exists() && inputFile.isFile) { "Encrypted file missing" }
+      require(inputFile.canonicalPath != outputFile.canonicalPath) {
+        "Decrypted output must differ from encrypted input"
+      }
+      require(inputFile.length() > GCM_TAG_LENGTH_BITS / 8) {
+        "Encrypted file is too short to contain an authentication tag"
+      }
 
-      val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+      val iv = try {
+        Base64.decode(ivBase64.trim(), Base64.NO_WRAP)
+      } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Invalid AES-GCM IV encoding")
+      }
       require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid AES-GCM IV length" }
 
-      // Try portable Vault Key first, then fall back to legacy AndroidKeyStore master key
+      // Try portable Vault Key first, then fall back to legacy AndroidKeyStore
+      // master key. A corrupt vault-key file must not block legacy decryption,
+      // so this lookup is non-strict; key creation/export stay strict.
       val candidateKeys = buildList<SecretKey> {
-        getExistingVaultKey()?.let { add(it) }
+        getExistingVaultKey(strict = false)?.let { add(it) }
         getExistingMasterKey()?.let { add(it) }
       }
       if (candidateKeys.isEmpty()) {
         throw IllegalStateException("Encryption key missing from Android Keystore")
       }
 
-      var lastError: Throwable? = null
+      var lastAuthError: Throwable? = null
       for (candidate in candidateKeys) {
-        val tempOut = File(outputFile.parentFile, "${outputFile.name}.tmp")
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+          init(Cipher.DECRYPT_MODE, candidate, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+        }
         try {
-          val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
-            init(Cipher.DECRYPT_MODE, candidate, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
-          }
-          outputFile.parentFile?.mkdirs()
-          FileInputStream(inputFile).use { fis ->
-            CipherInputStream(fis, cipher).use { cis ->
-              FileOutputStream(tempOut).use { fos ->
-                val buffer = ByteArray(BUFFER_SIZE)
-                var read = cis.read(buffer)
-                while (read != -1) {
-                  fos.write(buffer, 0, read)
-                  read = cis.read(buffer)
-                }
-              }
-            }
-          }
-          if (outputFile.exists()) outputFile.delete()
-          check(tempOut.renameTo(outputFile)) { "Failed to commit authenticated plaintext" }
+          // Plaintext is committed only after doFinal() verifies the GCM
+          // tag; tampered ciphertext throws and the temp file is removed.
+          streamCipherToTempFile(inputFile, outputFile, cipher)
           return@AsyncFunction outputFile.absolutePath
-        } catch (t: Throwable) {
-          tempOut.delete()
-          lastError = t
+        } catch (t: AEADBadTagException) {
+          lastAuthError = t
+        } catch (t: BadPaddingException) {
+          lastAuthError = t
         }
       }
-      throw (lastError ?: IllegalStateException("Decryption or authentication tag verification failed."))
+      throw (lastAuthError
+        ?: IllegalStateException("Decryption or authentication tag verification failed."))
+    }
+
+    AsyncFunction("hasVaultKey") {
+      try {
+        getVaultKeyFile().let { it.exists() && it.isFile }
+      } catch (_: Throwable) {
+        false
+      }
     }
 
     AsyncFunction("exportVaultKeyBase64") {
@@ -191,6 +190,7 @@ class TeleDriveCryptoModule : Module() {
       val pair = keyPairGen.generateKeyPair()
       val pubB64 = Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP)
       val privBytes = pair.private.encoded
+        ?: throw IllegalStateException("Backup private key bytes unavailable")
       val bundleDek = ByteArray(32)
       SecureRandom().nextBytes(bundleDek)
 
@@ -265,6 +265,17 @@ class TeleDriveCryptoModule : Module() {
         backupId: String,
         createdAt: Double ->
       val outFile = resolveSafeFile(outputPath)
+      val bundleCheck = try {
+        JSONObject(wrappedPrivateKeyBundleJson)
+      } catch (_: Throwable) {
+        throw IllegalArgumentException("Backup security bundle is malformed")
+      }
+      require(
+        bundleCheck.optJSONObject("wrappedByPassword") != null &&
+          bundleCheck.optJSONObject("wrappedByRecoveryKey") != null &&
+          bundleCheck.optString("privateKeyIvBase64").isNotBlank() &&
+          bundleCheck.optString("encryptedPrivateKeyBase64").isNotBlank()
+      ) { "Backup security bundle is incomplete; set up backup security again" }
       val pubBytes = Base64.decode(publicKeyBase64, Base64.NO_WRAP)
       val pubKey = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(pubBytes))
       val rsaCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").apply {
@@ -313,13 +324,13 @@ class TeleDriveCryptoModule : Module() {
       }
 
       val root = JSONObject(file.readText(Charsets.UTF_8))
-      val rawCred = credential.trim()
       val isRecovery = credentialType == "recovery_key"
       val credBytes = if (isRecovery) {
-        normalizeRecoveryKey(rawCred).toByteArray(Charsets.UTF_8)
+        normalizeRecoveryKey(credential).toByteArray(Charsets.UTF_8)
       } else {
-        rawCred.toByteArray(Charsets.UTF_8)
+        credential.toByteArray(Charsets.UTF_8)
       }
+      require(credBytes.isNotEmpty()) { "Backup credential is required" }
 
       val dek: ByteArray = try {
         val autoRsa = root.optJSONObject("wrappedAutoRsa")
@@ -331,7 +342,7 @@ class TeleDriveCryptoModule : Module() {
           val bundleDek = unwrapKeyWithSecret(
             slot,
             credBytes,
-            keyBundle.optInt("iterations", BACKUP_KDF_ITERATIONS)
+            validatedIterations(keyBundle.optInt("iterations", BACKUP_KDF_ITERATIONS))
           )
           val privKeyBytes = try {
             aesGcmDecrypt(
@@ -359,7 +370,11 @@ class TeleDriveCryptoModule : Module() {
           val slotName = if (isRecovery) "wrappedByRecoveryKey" else "wrappedByPassword"
           val slot = root.optJSONObject(slotName)
             ?: throw IllegalStateException("This backup does not support the selected unlock method.")
-          unwrapKeyWithSecret(slot, credBytes, root.optInt("iterations", BACKUP_KDF_ITERATIONS))
+          unwrapKeyWithSecret(
+            slot,
+            credBytes,
+            validatedIterations(root.optInt("iterations", BACKUP_KDF_ITERATIONS))
+          )
         }
       } catch (_: AEADBadTagException) {
         throw IllegalStateException(
@@ -370,6 +385,7 @@ class TeleDriveCryptoModule : Module() {
       }
 
       try {
+        require(dek.size == 32) { "Unwrapped backup key has an invalid length" }
         val iv = Base64.decode(root.getString("payloadIvBase64"), Base64.NO_WRAP)
         val cipherBytes = Base64.decode(root.getString("ciphertextBase64"), Base64.NO_WRAP)
         val plain = aesGcmDecrypt(dek, iv, cipherBytes)
@@ -386,6 +402,57 @@ class TeleDriveCryptoModule : Module() {
     val normalized = path.removePrefix("file://").trim()
     require(normalized.isNotEmpty()) { "File path cannot be empty" }
     return File(normalized)
+  }
+
+  /**
+   * Streams [inputFile] through [cipher] into a temp file beside
+   * [outputFile] and commits it only after doFinal() succeeds. For GCM
+   * decryption doFinal() is where the authentication tag is verified, so
+   * unauthenticated plaintext is never exposed at the destination path.
+   * (CipherInputStream is avoided: some providers swallow AEAD tag
+   * failures instead of throwing.)
+   * Returns the number of input bytes processed.
+   */
+  private fun streamCipherToTempFile(
+    inputFile: File,
+    outputFile: File,
+    cipher: Cipher,
+  ): Long {
+    val parent = outputFile.absoluteFile.parentFile
+      ?: throw IllegalStateException("Output path has no parent directory")
+    parent.mkdirs()
+    val tempOut = File(parent, "${outputFile.name}.tmp")
+    var processed = 0L
+    try {
+      FileInputStream(inputFile).use { input ->
+        FileOutputStream(tempOut).use { fos ->
+          val buffer = ByteArray(BUFFER_SIZE)
+          var read = input.read(buffer)
+          while (read != -1) {
+            processed += read
+            val chunk = cipher.update(buffer, 0, read)
+            if (chunk != null && chunk.isNotEmpty()) fos.write(chunk)
+            read = input.read(buffer)
+          }
+          val tail = cipher.doFinal()
+          if (tail.isNotEmpty()) fos.write(tail)
+          fos.flush()
+          fos.fd.sync()
+        }
+      }
+      commitTempFile(tempOut, outputFile)
+    } catch (t: Throwable) {
+      tempOut.delete()
+      throw t
+    }
+    return processed
+  }
+
+  /** Replaces [target] with [tempOut], preferring an atomic rename. */
+  private fun commitTempFile(tempOut: File, target: File) {
+    if (tempOut.renameTo(target)) return
+    if (target.exists()) target.delete()
+    check(tempOut.renameTo(target)) { "Failed to commit file artifact" }
   }
 
   private fun getExistingMasterKey(): SecretKey? {
@@ -416,16 +483,39 @@ class TeleDriveCryptoModule : Module() {
     return File(ctx.filesDir, VAULT_KEY_FILENAME)
   }
 
-  private fun getExistingVaultKey(): SecretKey? {
+  /**
+   * Returns the unwrapped vault key, or null when no vault key has been
+   * created yet. When a vault-key file exists but cannot be unwrapped the
+   * key material is corrupt or its Keystore master key is gone: in strict
+   * mode this throws instead of silently minting a replacement key, which
+   * would orphan every file encrypted under the original key.
+   */
+  private fun getExistingVaultKey(strict: Boolean = true): SecretKey? {
     val file = try {
       getVaultKeyFile()
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      if (strict) throw t
       return null
     }
     if (!file.exists() || !file.isFile) return null
-    val masterKey = getExistingMasterKey() ?: return null
-    val payload = file.readBytes()
-    if (payload.size <= GCM_IV_LENGTH_BYTES + 16) return null
+
+    fun corrupt(): SecretKey? {
+      if (strict) {
+        throw IllegalStateException(
+          "Vault key exists but cannot be unwrapped; refusing to replace it. " +
+            "Restore from an encrypted backup to recover the original key."
+        )
+      }
+      return null
+    }
+
+    val masterKey = getExistingMasterKey() ?: return corrupt()
+    val payload = try {
+      file.readBytes()
+    } catch (_: Throwable) {
+      return corrupt()
+    }
+    if (payload.size <= GCM_IV_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / 8) return corrupt()
     val iv = payload.copyOfRange(0, GCM_IV_LENGTH_BYTES)
     val cipherBytes = payload.copyOfRange(GCM_IV_LENGTH_BYTES, payload.size)
     return try {
@@ -434,12 +524,13 @@ class TeleDriveCryptoModule : Module() {
       }
       val rawKey = cipher.doFinal(cipherBytes)
       try {
+        if (rawKey.size != 32) return corrupt()
         SecretKeySpec(rawKey, "AES")
       } finally {
         Arrays.fill(rawKey, 0)
       }
     } catch (_: Throwable) {
-      null
+      corrupt()
     }
   }
 
@@ -455,12 +546,18 @@ class TeleDriveCryptoModule : Module() {
 
     val outFile = getVaultKeyFile()
     val tmp = File(outFile.parentFile, "${outFile.name}.tmp")
-    FileOutputStream(tmp).use { fos ->
-      fos.write(iv)
-      fos.write(wrapped)
+    try {
+      FileOutputStream(tmp).use { fos ->
+        fos.write(iv)
+        fos.write(wrapped)
+        fos.flush()
+        fos.fd.sync()
+      }
+      commitTempFile(tmp, outFile)
+    } catch (t: Throwable) {
+      tmp.delete()
+      throw t
     }
-    if (outFile.exists()) outFile.delete()
-    check(tmp.renameTo(outFile)) { "Failed to persist wrapped Vault Key" }
   }
 
   private fun getOrCreateVaultKey(): SecretKey {
@@ -484,6 +581,7 @@ class TeleDriveCryptoModule : Module() {
       val idx = (raw[i].toInt() and 0xFF) % RECOVERY_ALPHABET.length
       sb.append(RECOVERY_ALPHABET[idx])
     }
+    Arrays.fill(raw, 0)
     return sb.toString()
   }
 
@@ -523,12 +621,23 @@ class TeleDriveCryptoModule : Module() {
       }
       val copyLen = minOf(32, keyLenBytes - offset)
       System.arraycopy(t, 0, dk, offset, copyLen)
+      Arrays.fill(t, 0)
+      Arrays.fill(u, 0)
       offset += copyLen
     }
+    Arrays.fill(intBlock, 0)
     return dk
   }
 
+  private fun validatedIterations(iterations: Int): Int {
+    require(iterations in 1..MAX_BACKUP_KDF_ITERATIONS) {
+      "Unsupported backup KDF iteration count"
+    }
+    return iterations
+  }
+
   private fun aesGcmEncrypt(keyBytes: ByteArray, plain: ByteArray): Pair<ByteArray, ByteArray> {
+    require(keyBytes.size == 32) { "AES-256 key required" }
     val iv = ByteArray(GCM_IV_LENGTH_BYTES)
     SecureRandom().nextBytes(iv)
     val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
@@ -538,7 +647,11 @@ class TeleDriveCryptoModule : Module() {
   }
 
   private fun aesGcmDecrypt(keyBytes: ByteArray, iv: ByteArray, cipherBytes: ByteArray): ByteArray {
+    require(keyBytes.size == 32) { "AES-256 key required" }
     require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid AES-GCM IV" }
+    require(cipherBytes.size > GCM_TAG_LENGTH_BITS / 8) {
+      "Ciphertext too short to contain an authentication tag"
+    }
     val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
       init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
     }
@@ -564,6 +677,11 @@ class TeleDriveCryptoModule : Module() {
     val salt = Base64.decode(slot.getString("saltBase64"), Base64.NO_WRAP)
     val iv = Base64.decode(slot.getString("ivBase64"), Base64.NO_WRAP)
     val wrapped = Base64.decode(slot.getString("wrappedDekBase64"), Base64.NO_WRAP)
+    require(salt.size >= 16) { "Invalid backup KDF salt" }
+    require(iv.size == GCM_IV_LENGTH_BYTES) { "Invalid backup key-wrap IV" }
+    require(wrapped.size == 32 + GCM_TAG_LENGTH_BITS / 8) {
+      "Invalid wrapped backup key length"
+    }
     val kek = derivePbkdf2HmacSha256(secretBytes, salt, iterations, 32)
     return try {
       aesGcmDecrypt(kek, iv, wrapped)
@@ -587,6 +705,48 @@ class TeleDriveCryptoModule : Module() {
     payloadSha256: String,
   ): String {
     val canonical = "$magic|$version|$backupId|$createdAt|$algorithm|$kdf|$iterations|$payloadSha256"
+    return sha256Hex(canonical.toByteArray(Charsets.UTF_8))
+  }
+
+  private fun canonicalSlot(slot: JSONObject?): String {
+    if (slot == null) return "-"
+    return listOf("saltBase64", "ivBase64", "wrappedDekBase64")
+      .joinToString(".") { slot.optString(it, "") }
+  }
+
+  /**
+   * Digest over the complete envelope, including the key-wrap slots that
+   * the legacy fileSha256 does not cover. New backups carry it as
+   * `envelopeSha256`; older backups without the field are still accepted
+   * (their payload/metadata digest plus the GCM tags still authenticate
+   * the contents), and older app versions ignore the extra field.
+   */
+  private fun computeEnvelopeSha256(root: JSONObject): String {
+    val auto = root.optJSONObject("wrappedAutoRsa")
+    val bundle = auto?.optJSONObject("keyBundle")
+    val canonical = listOf(
+      root.optString("magic", ""),
+      root.optInt("formatVersion", 0).toString(),
+      root.optString("backupId", ""),
+      root.optLong("createdAt", 0L).toString(),
+      root.optString("algorithm", ""),
+      root.optString("kdf", ""),
+      root.optInt("iterations", 0).toString(),
+      root.optString("payloadIvBase64", ""),
+      root.optString("ciphertextBase64", ""),
+      root.optString("payloadSha256", ""),
+      root.optString("fileSha256", ""),
+      canonicalSlot(root.optJSONObject("wrappedByPassword")),
+      canonicalSlot(root.optJSONObject("wrappedByRecoveryKey")),
+      auto?.optString("rsaWrappedDekBase64", "") ?: "-",
+      bundle?.optInt("formatVersion", 0)?.toString() ?: "-",
+      bundle?.optString("kdf", "") ?: "-",
+      bundle?.optInt("iterations", 0)?.toString() ?: "-",
+      canonicalSlot(bundle?.optJSONObject("wrappedByPassword")),
+      canonicalSlot(bundle?.optJSONObject("wrappedByRecoveryKey")),
+      bundle?.optString("privateKeyIvBase64", "") ?: "-",
+      bundle?.optString("encryptedPrivateKeyBase64", "") ?: "-",
+    ).joinToString("|")
     return sha256Hex(canonical.toByteArray(Charsets.UTF_8))
   }
 
@@ -630,12 +790,21 @@ class TeleDriveCryptoModule : Module() {
     if (wrappedByPassword != null) envelope.put("wrappedByPassword", wrappedByPassword)
     if (wrappedByRecoveryKey != null) envelope.put("wrappedByRecoveryKey", wrappedByRecoveryKey)
     if (wrappedAutoRsa != null) envelope.put("wrappedAutoRsa", wrappedAutoRsa)
+    envelope.put("envelopeSha256", computeEnvelopeSha256(envelope))
 
     outFile.parentFile?.mkdirs()
     val tmp = File(outFile.parentFile, "${outFile.name}.tmp")
-    tmp.writeText(envelope.toString(), Charsets.UTF_8)
-    if (outFile.exists()) outFile.delete()
-    check(tmp.renameTo(outFile)) { "Failed to commit encrypted backup artifact" }
+    try {
+      FileOutputStream(tmp).use { fos ->
+        fos.write(envelope.toString().toByteArray(Charsets.UTF_8))
+        fos.flush()
+        fos.fd.sync()
+      }
+      commitTempFile(tmp, outFile)
+    } catch (t: Throwable) {
+      tmp.delete()
+      throw t
+    }
 
     return mapOf(
       "filePath" to outFile.absolutePath,
@@ -688,6 +857,30 @@ class TeleDriveCryptoModule : Module() {
     if (backupId.isBlank() || createdAt <= 0L || payloadIv.isBlank() || ciphertext.isBlank()) {
       return mapOf("valid" to false, "error" to "Corrupted backup envelope metadata.", "unsupportedVersion" to false)
     }
+    // Fields defaulted above only for legacy envelopes that omit them; a
+    // present-but-wrong value is rejected rather than silently accepted.
+    if (algorithm != "AES-256-GCM" || kdf != BACKUP_KDF ||
+      iterations !in 1..MAX_BACKUP_KDF_ITERATIONS
+    ) {
+      return mapOf("valid" to false, "error" to "Unsupported backup encryption parameters.", "unsupportedVersion" to false)
+    }
+    val payloadIvBytes = try {
+      Base64.decode(payloadIv, Base64.NO_WRAP)
+    } catch (_: IllegalArgumentException) {
+      return mapOf("valid" to false, "error" to "Corrupted backup envelope metadata.", "unsupportedVersion" to false)
+    }
+    if (payloadIvBytes.size != GCM_IV_LENGTH_BYTES || ciphertext.length < 24) {
+      return mapOf("valid" to false, "error" to "Corrupted backup envelope metadata.", "unsupportedVersion" to false)
+    }
+    val hasPasswordWrap = root.optJSONObject("wrappedByPassword") != null ||
+      root.optJSONObject("wrappedAutoRsa")?.optJSONObject("keyBundle")
+        ?.optJSONObject("wrappedByPassword") != null
+    val hasRecoveryKeyWrap = root.optJSONObject("wrappedByRecoveryKey") != null ||
+      root.optJSONObject("wrappedAutoRsa")?.optJSONObject("keyBundle")
+        ?.optJSONObject("wrappedByRecoveryKey") != null
+    if (!hasPasswordWrap && !hasRecoveryKeyWrap) {
+      return mapOf("valid" to false, "error" to "Backup has no unlock method.", "unsupportedVersion" to false)
+    }
 
     val actualPayloadSha = sha256Hex("$payloadIv.$ciphertext".toByteArray(Charsets.UTF_8))
     val actualFileSha = computeEnvelopeDigest(
@@ -700,8 +893,11 @@ class TeleDriveCryptoModule : Module() {
       iterations,
       actualPayloadSha
     )
+    val storedEnvelopeSha = root.optString("envelopeSha256", "")
+    val envelopeOk = storedEnvelopeSha.isBlank() ||
+      computeEnvelopeSha256(root).equals(storedEnvelopeSha, ignoreCase = true)
     val integrityOk = actualPayloadSha.equals(payloadSha, ignoreCase = true) &&
-      actualFileSha.equals(fileSha, ignoreCase = true)
+      actualFileSha.equals(fileSha, ignoreCase = true) && envelopeOk
 
     return mapOf(
       "valid" to integrityOk,
@@ -714,8 +910,9 @@ class TeleDriveCryptoModule : Module() {
       "sizeBytes" to file.length().toDouble(),
       "fileSha256" to fileSha,
       "payloadSha256" to payloadSha,
-      "hasPasswordWrap" to (root.has("wrappedByPassword") || root.optJSONObject("wrappedAutoRsa")?.optJSONObject("keyBundle")?.has("wrappedByPassword") == true),
-      "hasRecoveryKeyWrap" to (root.has("wrappedByRecoveryKey") || root.optJSONObject("wrappedAutoRsa")?.optJSONObject("keyBundle")?.has("wrappedByRecoveryKey") == true),
+      "hasPasswordWrap" to hasPasswordWrap,
+      "hasRecoveryKeyWrap" to hasRecoveryKeyWrap,
+      "legacyEnvelope" to storedEnvelopeSha.isBlank(),
       "error" to if (integrityOk) null else "Backup file checksum verification failed."
     )
   }

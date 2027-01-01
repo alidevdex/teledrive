@@ -36,7 +36,7 @@ const NAV_BAR_BOTTOM_GAP = 10;
  * across all Android/iOS runtimes, avoiding the plain-text fallback that
  * occurred when the native Liquid Glass TabBar was unavailable.
  */
-export function TeleDriveBottomNav({
+export const TeleDriveBottomNav = React.memo(function TeleDriveBottomNav({
   activeKey,
   onSelectDestination,
 }: TeleDriveBottomNavProps) {
@@ -166,7 +166,7 @@ export function TeleDriveBottomNav({
       </LiquidGlassSurface>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

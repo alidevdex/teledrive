@@ -40,11 +40,65 @@ function getBackupDir(): Directory {
   return dir;
 }
 
-function buildBackupFileName(createdAt: number): string {
+function buildBackupFileName(createdAt: number, backupId: string): string {
   const d = new Date(createdAt);
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
-  return `teledrive-backup-${stamp}.tdbackup`;
+  // The backup id suffix keeps two backups created in the same second from
+  // overwriting each other's local file.
+  const suffix = backupId.replace(/[^A-Za-z0-9_-]/g, '').slice(-8);
+  return `teledrive-backup-${stamp}-${suffix}.tdbackup`;
+}
+
+/** Basename-only .tdbackup name safe to place inside the backup directory. */
+function safeBackupFileName(name: string, fallbackId: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  const clean = base.replace(/[^A-Za-z0-9._-]/g, '_');
+  if (clean.toLowerCase().endsWith('.tdbackup') && clean.length > '.tdbackup'.length) {
+    return clean;
+  }
+  const safeId = fallbackId.replace(/[^A-Za-z0-9_-]/g, '_');
+  return `teledrive-backup-${safeId}.tdbackup`;
+}
+
+interface InspectionIdentity {
+  backupId?: string;
+  fileSha256?: string;
+  algorithm?: string;
+}
+
+/**
+ * A backup file only counts as verified when it is the exact backup the
+ * record describes — a different valid .tdbackup swapped into its place
+ * must not pass verification, export, or restore.
+ */
+function inspectionMatchesRecord(
+  inspection: InspectionIdentity,
+  record: Pick<BackupRecord, 'id' | 'fileSha256'>,
+): boolean {
+  if (inspection.algorithm !== BACKUP_ALGORITHM) return false;
+  if (inspection.backupId && inspection.backupId !== record.id) return false;
+  if (
+    record.fileSha256 &&
+    inspection.fileSha256 &&
+    inspection.fileSha256.toLowerCase() !== record.fileSha256.toLowerCase()
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function requireVaultKeyForBackup(): Promise<string> {
+  const vaultKeyBase64 = await CryptoBridge.exportVaultKeyBase64();
+  if (!vaultKeyBase64) {
+    // Without the vault key the restored index would point at files no
+    // device could decrypt. Refuse instead of producing a hollow backup.
+    throw new TeleDriveError(
+      'CRYPTO_UNAVAILABLE',
+      'Vault key is unavailable; refusing to create a backup that could not restore file contents.',
+    );
+  }
+  return vaultKeyBase64;
 }
 
 async function isWifiConnected(): Promise<boolean> {
@@ -136,9 +190,11 @@ export const BackupEngine = {
     }
 
     activeBackupLock = true;
+    let stagingFile: File | null = null;
+    let uploadedToTelegram = false;
     const createdAt = Date.now();
     const backupId = `bkp_${createdAt}_${Math.random().toString(36).slice(2, 8)}`;
-    const fileName = buildBackupFileName(createdAt);
+    const fileName = buildBackupFileName(createdAt, backupId);
     const notifOpId = `backup_${backupId}`;
 
     try {
@@ -171,14 +227,14 @@ export const BackupEngine = {
       const [folders, files, vaultKeyBase64] = await Promise.all([
         VaultRepository.listFolders(),
         VaultRepository.listFiles(),
-        CryptoBridge.exportVaultKeyBase64().catch(() => null),
+        requireVaultKeyForBackup(),
       ]);
 
       const manifest: BackupManifest = {
         formatVersion: BACKUP_FORMAT_VERSION,
         backupId,
         createdAt,
-        ...(vaultKeyBase64 ? { vaultKeyBase64 } : {}),
+        vaultKeyBase64,
         folders,
         files,
       };
@@ -197,14 +253,8 @@ export const BackupEngine = {
       });
 
       const outFile = new File(getBackupDir(), fileName);
+      stagingFile = outFile;
       const localTargetUri = outFile.uri;
-
-      // Also build/refresh asymmetric auto-backup public key bundle (never stores plaintext secrets)
-      const bundle = await CryptoBridge.createBackupSecurityBundle(
-        params.password,
-        params.recoveryKey,
-      );
-      await SettingsRepository.saveBackupSecurityBundle(bundle);
 
       const createdInfo = await CryptoBridge.createEncryptedBackup({
         plaintextManifestJson: manifestJson,
@@ -214,6 +264,33 @@ export const BackupEngine = {
         backupId,
         createdAt,
       });
+
+      // Verify the encrypted artifact BEFORE anything leaves the device:
+      // a corrupt backup must never be uploaded and then reported failed.
+      const preUploadInspection = await CryptoBridge.inspectEncryptedBackup(
+        createdInfo.filePath,
+      );
+      if (
+        !preUploadInspection.valid ||
+        !preUploadInspection.integrityVerified ||
+        !inspectionMatchesRecord(preUploadInspection, {
+          id: backupId,
+          fileSha256: createdInfo.fileSha256,
+        })
+      ) {
+        throw new TeleDriveError(
+          'STORAGE_ERROR',
+          preUploadInspection.error ??
+            'Created backup failed integrity verification before upload.',
+        );
+      }
+
+      // Also build/refresh asymmetric auto-backup public key bundle (never stores plaintext secrets)
+      const bundle = await CryptoBridge.createBackupSecurityBundle(
+        params.password,
+        params.recoveryKey,
+      );
+      await SettingsRepository.saveBackupSecurityBundle(bundle);
 
       let telegramChatId: string | null = null;
       let telegramMessageId: number | null = null;
@@ -242,6 +319,7 @@ export const BackupEngine = {
         telegramChatId = channel.channelId;
         telegramMessageId = uploadResult.messageId;
         telegramFileId = uploadResult.fileId;
+        uploadedToTelegram = true;
       }
 
       const keepLocal = destination === 'local' || destination === 'both';
@@ -260,7 +338,14 @@ export const BackupEngine = {
       const inspection = await CryptoBridge.inspectEncryptedBackup(
         createdInfo.filePath,
       );
-      if (!inspection.valid || !inspection.integrityVerified) {
+      if (
+        !inspection.valid ||
+        !inspection.integrityVerified ||
+        !inspectionMatchesRecord(inspection, {
+          id: backupId,
+          fileSha256: createdInfo.fileSha256,
+        })
+      ) {
         throw new TeleDriveError(
           'STORAGE_ERROR',
           inspection.error ?? 'Created backup failed integrity verification.',
@@ -281,8 +366,14 @@ export const BackupEngine = {
       }
 
       if (!keepLocal && outFile.exists) {
-        // Delete local staging file only AFTER verified upload succeeds
-        outFile.delete();
+        // Delete local staging file only AFTER verified upload succeeds.
+        // A leftover encrypted staging file is harmless; failing the whole
+        // backup over it after a verified upload would be dishonest.
+        try {
+          outFile.delete();
+        } catch {
+          logger.warn('BackupEngine', 'Could not remove backup staging file');
+        }
       }
 
       const verifiedAt = Date.now();
@@ -331,6 +422,15 @@ export const BackupEngine = {
       });
       return record;
     } catch (error) {
+      // Remove the encrypted staging file when nothing was uploaded, so
+      // failed attempts do not accumulate unrecorded backups on disk. After
+      // a successful upload the file stays: discovery can still find the
+      // Telegram copy by its caption.
+      if (!uploadedToTelegram && stagingFile?.exists) {
+        try {
+          stagingFile.delete();
+        } catch {}
+      }
       const msg =
         error instanceof Error ? error.message : 'Backup creation failed.';
       params.onProgress?.({
@@ -354,6 +454,8 @@ export const BackupEngine = {
   async createScheduledAutoBackup(): Promise<BackupRecord | null> {
     if (activeBackupLock || scheduledCheckLock) return null;
     scheduledCheckLock = true;
+    let scheduledStagingFile: File | null = null;
+    let scheduledUploaded = false;
     try {
       const settings = await SettingsRepository.load();
       if (!settings.autoBackupEnabled) return null;
@@ -384,27 +486,30 @@ export const BackupEngine = {
       }
 
       const bundle = await SettingsRepository.loadBackupSecurityBundle();
-      if (!bundle) return null;
+      if (!bundle?.publicKeyBase64 || !bundle.wrappedPrivateKeyBundleJson) {
+        return null;
+      }
 
       activeBackupLock = true;
       const backupId = `bkp_${now}_${Math.random().toString(36).slice(2, 8)}`;
-      const fileName = buildBackupFileName(now);
+      const fileName = buildBackupFileName(now, backupId);
 
       const [folders, files, vaultKeyBase64] = await Promise.all([
         VaultRepository.listFolders(),
         VaultRepository.listFiles(),
-        CryptoBridge.exportVaultKeyBase64().catch(() => null),
+        requireVaultKeyForBackup(),
       ]);
       const manifestJson = JSON.stringify({
         formatVersion: BACKUP_FORMAT_VERSION,
         backupId,
         createdAt: now,
-        ...(vaultKeyBase64 ? { vaultKeyBase64 } : {}),
+        vaultKeyBase64,
         folders,
         files,
       });
 
       const outFile = new File(getBackupDir(), fileName);
+      scheduledStagingFile = outFile;
       const createdInfo = await CryptoBridge.createAutoEncryptedBackup({
         plaintextManifestJson: manifestJson,
         publicKeyBase64: bundle.publicKeyBase64,
@@ -413,6 +518,23 @@ export const BackupEngine = {
         backupId,
         createdAt: now,
       });
+
+      const inspection = await CryptoBridge.inspectEncryptedBackup(
+        createdInfo.filePath,
+      );
+      if (
+        !inspection.valid ||
+        !inspection.integrityVerified ||
+        !inspectionMatchesRecord(inspection, {
+          id: backupId,
+          fileSha256: createdInfo.fileSha256,
+        })
+      ) {
+        throw new TeleDriveError(
+          'STORAGE_ERROR',
+          'Scheduled backup failed integrity check before upload.',
+        );
+      }
 
       const destination = settings.backupDestination;
       const needsTelegram = destination === 'telegram' || destination === 'both';
@@ -431,21 +553,26 @@ export const BackupEngine = {
         telegramChatId = channel.channelId;
         telegramMessageId = upload.messageId;
         telegramFileId = upload.fileId;
-      }
-
-      const inspection = await CryptoBridge.inspectEncryptedBackup(
-        createdInfo.filePath,
-      );
-      if (!inspection.valid || !inspection.integrityVerified) {
-        throw new TeleDriveError(
-          'STORAGE_ERROR',
-          'Scheduled backup failed integrity check.',
+        scheduledUploaded = true;
+        const verifiedMsgs = await TelegramClient.verifyMessageFiles(
+          telegramChatId,
+          [telegramMessageId],
         );
+        if (!verifiedMsgs.includes(telegramMessageId)) {
+          throw new TeleDriveError(
+            'NETWORK_ERROR',
+            'Telegram destination confirmation failed for scheduled backup.',
+          );
+        }
       }
 
       const keepLocal = destination === 'local' || destination === 'both';
       if (!keepLocal && outFile.exists) {
-        outFile.delete();
+        try {
+          outFile.delete();
+        } catch {
+          logger.warn('BackupEngine', 'Could not remove backup staging file');
+        }
       }
 
       const record: BackupRecord = {
@@ -478,6 +605,11 @@ export const BackupEngine = {
       });
       return record;
     } catch (error) {
+      if (!scheduledUploaded && scheduledStagingFile?.exists) {
+        try {
+          scheduledStagingFile.delete();
+        } catch {}
+      }
       logger.warn('BackupEngine', 'Scheduled backup skipped or failed cleanly', {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -505,7 +637,10 @@ export const BackupEngine = {
         'Backup file is missing both locally and on Telegram.',
       );
     }
-    const stagingFile = new File(getBackupDir(), record.name);
+    const stagingFile = new File(
+      getBackupDir(),
+      safeBackupFileName(record.name, record.id),
+    );
     const downloadedPath = await TelegramClient.downloadEncryptedArtifact(
       record.telegramFileId,
       stagingFile.uri,
@@ -523,21 +658,26 @@ export const BackupEngine = {
     }
 
     const inspection = await CryptoBridge.inspectEncryptedBackup(localPath);
+    const identityOk = inspectionMatchesRecord(inspection, record);
     let telegramOk = true;
     if (record.telegramChatId && record.telegramMessageId) {
-      const presentIds = await TelegramClient.verifyMessageFiles(
-        record.telegramChatId,
-        [record.telegramMessageId],
-      );
-      telegramOk = presentIds.includes(record.telegramMessageId);
+      try {
+        const presentIds = await TelegramClient.verifyMessageFiles(
+          record.telegramChatId,
+          [record.telegramMessageId],
+        );
+        telegramOk = presentIds.includes(record.telegramMessageId);
+      } catch {
+        // Unreachable Telegram means "could not verify", not "corrupted".
+        telegramOk = false;
+      }
     }
 
-    const valid = Boolean(inspection.valid && inspection.integrityVerified && telegramOk);
-    const status = valid
-      ? 'verified'
-      : inspection.valid === false
-        ? 'corrupted'
-        : 'failed';
+    const fileOk = Boolean(
+      inspection.valid && inspection.integrityVerified && identityOk,
+    );
+    const valid = fileOk && telegramOk;
+    const status = valid ? 'verified' : fileOk ? 'failed' : 'corrupted';
     const verifiedAt = Date.now();
     await BackupRepository.updateVerification(record.id, status, verifiedAt);
     return {
@@ -550,7 +690,11 @@ export const BackupEngine = {
   async exportBackup(record: BackupRecord): Promise<{ exportedUri: string; verified: boolean }> {
     const sourcePath = await this.ensureLocalBackupFile(record);
     const inspection = await CryptoBridge.inspectEncryptedBackup(sourcePath);
-    if (!inspection.valid || !inspection.integrityVerified) {
+    if (
+      !inspection.valid ||
+      !inspection.integrityVerified ||
+      !inspectionMatchesRecord(inspection, record)
+    ) {
       throw new TeleDriveError(
         'STORAGE_ERROR',
         inspection.error ?? 'Refusing to export corrupted backup.',
@@ -561,7 +705,10 @@ export const BackupEngine = {
     const sourceFile = new File(
       sourcePath.startsWith('file://') ? sourcePath : `file://${sourcePath}`,
     );
-    const destFile = targetDir.createFile(record.name, 'application/octet-stream');
+    const destFile = targetDir.createFile(
+      safeBackupFileName(record.name, record.id),
+      'application/octet-stream',
+    );
     sourceFile.copy(destFile);
 
     const exportedCheck = await CryptoBridge.inspectEncryptedBackup(destFile.uri).catch(
@@ -569,16 +716,28 @@ export const BackupEngine = {
     );
     return {
       exportedUri: destFile.uri,
-      verified: Boolean(exportedCheck?.valid && exportedCheck?.integrityVerified),
+      verified: Boolean(
+        exportedCheck?.valid &&
+          exportedCheck?.integrityVerified &&
+          inspectionMatchesRecord(exportedCheck, record),
+      ),
     };
   },
 
   async deleteBackup(record: BackupRecord): Promise<void> {
     if (record.telegramChatId && record.telegramMessageId) {
-      await TelegramClient.deleteChannelMessage(
+      const deleted = await TelegramClient.deleteChannelMessage(
         record.telegramChatId,
         record.telegramMessageId,
       ).catch(() => false);
+      if (!deleted) {
+        // Keep the record and local file: the Telegram copy still exists,
+        // so reporting the backup as deleted would be false.
+        throw new TeleDriveError(
+          'NETWORK_ERROR',
+          'Could not delete the backup from Telegram; nothing was removed.',
+        );
+      }
     }
     if (record.localFilePath) {
       const file = new File(
@@ -587,7 +746,14 @@ export const BackupEngine = {
           : `file://${record.localFilePath}`,
       );
       if (file.exists) {
-        file.delete();
+        try {
+          file.delete();
+        } catch {
+          throw new TeleDriveError(
+            'STORAGE_ERROR',
+            'Telegram copy deleted, but the local backup file could not be removed.',
+          );
+        }
       }
     }
     await BackupRepository.deleteRecord(record.id);

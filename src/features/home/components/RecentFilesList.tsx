@@ -26,6 +26,7 @@ export interface RecentFilesListProps {
   viewMode?: 'list' | 'grid';
   onOpenFile: (file: HomeFileItem) => void;
   onOpenMenu: (file: HomeFileItem) => void;
+  onLongPressFile?: (file: HomeFileItem) => void;
   onAddFiles?: () => void;
 }
 
@@ -58,6 +59,7 @@ export function RecentFilesList({
   viewMode = 'list',
   onOpenFile,
   onOpenMenu,
+  onLongPressFile,
   onAddFiles,
 }: RecentFilesListProps) {
   const theme = useTeleDriveTheme();
@@ -125,6 +127,8 @@ export function RecentFilesList({
                 accessibilityRole="button"
                 accessibilityLabel={`${file.name}.${file.extension}`}
                 onPress={() => onOpenFile(file)}
+                delayLongPress={350}
+                onLongPress={() => (onLongPressFile ?? onOpenMenu)(file)}
                 style={({ pressed }) => [
                   styles.typeBox,
                   { backgroundColor: theme.surfaceElevated },
@@ -154,6 +158,8 @@ export function RecentFilesList({
               accessibilityRole="button"
               accessibilityLabel={`${file.name}.${file.extension}`}
               onPress={() => onOpenFile(file)}
+              delayLongPress={350}
+              onLongPress={() => (onLongPressFile ?? onOpenMenu)(file)}
               style={({ pressed }) => [
                 styles.gridBody,
                 pressed && { opacity: 0.72 },
@@ -202,6 +208,8 @@ export function RecentFilesList({
             accessibilityRole="button"
             accessibilityLabel={`${file.name}.${file.extension}`}
             onPress={() => onOpenFile(file)}
+            delayLongPress={350}
+            onLongPress={() => (onLongPressFile ?? onOpenMenu)(file)}
             style={({ pressed }) => [
               styles.rowMain,
               { flexDirection: rtl ? 'row-reverse' : 'row' },

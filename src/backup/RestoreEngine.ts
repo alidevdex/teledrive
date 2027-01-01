@@ -32,10 +32,19 @@ function parseBackupCaption(caption: string): {
   }
   const parts = caption.split('|');
   const vRaw = parts[1] ?? 'v1';
-  const formatVersion = Number(vRaw.replace(/^v/i, '')) || 1;
+  const parsedVersion = Number(vRaw.replace(/^v/i, ''));
+  const formatVersion =
+    Number.isInteger(parsedVersion) && parsedVersion > 0 ? parsedVersion : 1;
   const backupId = parts[2] || null;
-  const createdAt = parts[3] ? Number(parts[3]) : null;
-  const fileSha256 = parts[4] || null;
+  const parsedCreatedAt = parts[3] ? Number(parts[3]) : null;
+  const createdAt =
+    parsedCreatedAt !== null &&
+    Number.isFinite(parsedCreatedAt) &&
+    parsedCreatedAt > 0
+      ? parsedCreatedAt
+      : null;
+  const fileSha256 =
+    parts[4] && /^[0-9a-f]{64}$/i.test(parts[4]) ? parts[4] : null;
   return { formatVersion, backupId, createdAt, fileSha256 };
 }
 
@@ -111,8 +120,38 @@ export const RestoreSessionStore = {
   },
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || value === undefined || typeof value === 'string';
+}
+
+function isFiniteNonNegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function malformed(detail: string): TeleDriveError {
+  return new TeleDriveError(
+    'STORAGE_ERROR',
+    `Malformed backup manifest: ${detail}. Nothing was restored.`,
+  );
+}
+
+/**
+ * Deep structural validation of the decrypted manifest. Authentication
+ * proves the manifest came from someone holding the credential; it does not
+ * prove the entries are well-formed, so every folder/file record is checked
+ * before anything is written to the library. Legacy fields that older
+ * backups may lack (ivBase64, lastOpenedAt) stay optional.
+ */
 function validateManifestStructure(parsed: unknown): BackupManifest {
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isRecord(parsed)) {
     throw new TeleDriveError('DECRYPTION_AUTH_FAILED', 'Decrypted backup manifest is empty.');
   }
   const obj = parsed as Partial<BackupManifest>;
@@ -120,14 +159,80 @@ function validateManifestStructure(parsed: unknown): BackupManifest {
     obj.formatVersion !== BACKUP_FORMAT_VERSION ||
     !Array.isArray(obj.folders) ||
     !Array.isArray(obj.files) ||
-    typeof obj.backupId !== 'string' ||
-    typeof obj.createdAt !== 'number'
+    !isNonEmptyString(obj.backupId) ||
+    !isFiniteNonNegative(obj.createdAt) ||
+    obj.createdAt === 0
   ) {
     throw new TeleDriveError(
       'STORAGE_ERROR',
       `Unsupported or malformed backup manifest (version ${String(obj.formatVersion)}).`,
     );
   }
+  if (
+    obj.vaultKeyBase64 !== undefined &&
+    obj.vaultKeyBase64 !== null &&
+    typeof obj.vaultKeyBase64 !== 'string'
+  ) {
+    throw malformed('invalid vault key field');
+  }
+
+  const folderIds = new Set<string>();
+  for (const folder of obj.folders) {
+    if (
+      !isRecord(folder) ||
+      !isNonEmptyString(folder.id) ||
+      !isNullableString(folder.parentId) ||
+      typeof folder.name !== 'string' ||
+      !isFiniteNonNegative(folder.createdAt) ||
+      !isFiniteNonNegative(folder.modifiedAt)
+    ) {
+      throw malformed('invalid folder record');
+    }
+    if (folderIds.has(folder.id)) {
+      throw malformed('duplicate folder id');
+    }
+    folderIds.add(folder.id);
+  }
+  for (const folder of obj.folders) {
+    if (folder.parentId && !folderIds.has(folder.parentId)) {
+      throw malformed('folder parent is missing from the backup');
+    }
+  }
+
+  const fileIds = new Set<string>();
+  for (const file of obj.files) {
+    if (
+      !isRecord(file) ||
+      !isNonEmptyString(file.id) ||
+      !isNullableString(file.folderId) ||
+      typeof file.name !== 'string' ||
+      typeof file.extension !== 'string' ||
+      typeof file.category !== 'string' ||
+      !isFiniteNonNegative(file.sizeBytes) ||
+      !isNonEmptyString(file.sha256) ||
+      !isNullableString(file.telegramChatId) ||
+      !isNullableString(file.telegramFileId) ||
+      !(
+        file.telegramMessageId === null ||
+        file.telegramMessageId === undefined ||
+        isFiniteNonNegative(file.telegramMessageId)
+      ) ||
+      !isNullableString(file.ivBase64) ||
+      typeof file.isEncrypted !== 'boolean' ||
+      !isFiniteNonNegative(file.createdAt) ||
+      !isFiniteNonNegative(file.modifiedAt)
+    ) {
+      throw malformed('invalid file record');
+    }
+    if (fileIds.has(file.id)) {
+      throw malformed('duplicate file id');
+    }
+    if (file.folderId && !folderIds.has(file.folderId)) {
+      throw malformed('file folder is missing from the backup');
+    }
+    fileIds.add(file.id);
+  }
+
   return obj as BackupManifest;
 }
 
@@ -256,7 +361,7 @@ export const RestoreEngine = {
     }
 
     const inspection = await CryptoBridge.inspectEncryptedBackup(asset.uri);
-    if (!inspection.valid) {
+    if (!inspection.valid || !inspection.integrityVerified) {
       if (inspection.unsupportedVersion) {
         throw new TeleDriveError(
           'STORAGE_ERROR',
@@ -269,14 +374,36 @@ export const RestoreEngine = {
       );
     }
 
-    // Copy into persistent backup cache directory so restoration works safely
-    const stableFile = new File(
-      Paths.cache,
-      `import_${inspection.backupId ?? Date.now()}.tdbackup`,
+    // Copy into persistent backup cache directory so restoration works
+    // safely. The backup id comes from the untrusted envelope, so it is
+    // sanitised before it becomes part of a filesystem path.
+    const safeId = (inspection.backupId ?? String(Date.now())).replace(
+      /[^A-Za-z0-9_-]/g,
+      '_',
     );
+    const stableFile = new File(Paths.cache, `import_${safeId}.tdbackup`);
     const srcFile = new File(asset.uri);
     if (stableFile.exists) stableFile.delete();
     srcFile.copy(stableFile);
+
+    // Re-verify the copy that restoration will actually read.
+    const copyInspection = await CryptoBridge.inspectEncryptedBackup(
+      stableFile.uri,
+    );
+    if (
+      !copyInspection.valid ||
+      !copyInspection.integrityVerified ||
+      copyInspection.backupId !== inspection.backupId ||
+      copyInspection.fileSha256 !== inspection.fileSha256
+    ) {
+      try {
+        stableFile.delete();
+      } catch {}
+      throw new TeleDriveError(
+        'STORAGE_ERROR',
+        'Imported backup copy failed integrity verification.',
+      );
+    }
 
     const record: BackupRecord = {
       id: inspection.backupId ?? `local_${Date.now()}`,
@@ -286,7 +413,7 @@ export const RestoreEngine = {
       destination: 'local',
       formatVersion: inspection.formatVersion ?? BACKUP_FORMAT_VERSION,
       algorithm: BACKUP_ALGORITHM,
-      verificationStatus: inspection.integrityVerified ? 'verified' : 'corrupted',
+      verificationStatus: 'verified',
       localFilePath: stableFile.uri,
       telegramChatId: null,
       telegramMessageId: null,
@@ -327,13 +454,50 @@ export const RestoreEngine = {
         inspection.error ?? 'Backup integrity verification failed.',
       );
     }
+    // The file on disk must be the backup the user selected, not merely
+    // some other valid backup.
+    const recordIdIsSynthetic =
+      params.record.id.startsWith('tg_msg_') ||
+      params.record.id.startsWith('local_');
+    if (
+      (!recordIdIsSynthetic &&
+        inspection.backupId &&
+        inspection.backupId !== params.record.id) ||
+      (params.record.fileSha256 &&
+        inspection.fileSha256 &&
+        inspection.fileSha256.toLowerCase() !==
+          params.record.fileSha256.toLowerCase())
+    ) {
+      throw new TeleDriveError(
+        'STORAGE_ERROR',
+        'Backup file does not match the selected backup record.',
+      );
+    }
 
     const plaintextJson = await CryptoBridge.decryptEncryptedBackup(
       localPath,
       params.credential,
       params.credentialType,
     );
-    const manifest = validateManifestStructure(JSON.parse(plaintextJson));
+    let parsedManifest: unknown;
+    try {
+      parsedManifest = JSON.parse(plaintextJson);
+    } catch {
+      throw new TeleDriveError(
+        'STORAGE_ERROR',
+        'Decrypted backup manifest is not valid JSON.',
+      );
+    }
+    const manifest = validateManifestStructure(parsedManifest);
+    if (
+      (inspection.backupId && manifest.backupId !== inspection.backupId) ||
+      (inspection.createdAt && manifest.createdAt !== inspection.createdAt)
+    ) {
+      throw new TeleDriveError(
+        'STORAGE_ERROR',
+        'Backup manifest does not match its encrypted envelope.',
+      );
+    }
 
     // Check actual Telegram file references across authenticated file list
     const existingFiles = await VaultRepository.listFiles();
@@ -362,6 +526,7 @@ export const RestoreEngine = {
 
     const verifiedMsgKeys = new Set<string>();
     const account = await TelegramClient.getAccountState();
+    const referencesVerified = account.connected;
     if (account.connected && filesByChat.size > 0) {
       for (const [chatId, messageIds] of filesByChat.entries()) {
         const presentIds = await TelegramClient.verifyMessageFiles(
@@ -379,9 +544,11 @@ export const RestoreEngine = {
         const key = `${file.telegramChatId}:${file.telegramMessageId}`;
         if (verifiedMsgKeys.has(key)) {
           availableTelegramReferences += 1;
-        } else {
+        } else if (referencesVerified) {
           missingFiles += 1;
         }
+        // Offline: leave the reference uncounted and flag it unverified
+        // instead of reporting every file as missing.
       }
     }
 
@@ -394,6 +561,8 @@ export const RestoreEngine = {
       availableTelegramReferences,
       missingFiles,
       duplicateRecords,
+      referencesVerified,
+      hasVaultKey: Boolean(manifest.vaultKeyBase64),
     };
 
     RestoreSessionStore.setAuthenticatedSession(
@@ -426,39 +595,40 @@ export const RestoreEngine = {
     }
 
     activeRestoreLock = true;
+    // Counters live outside the try so a failure part-way through reports
+    // what actually happened instead of zeroes.
+    let restoredFiles = 0;
+    let restoredFolders = 0;
+    let missingTelegramFiles = 0;
+    let unavailableReferences = 0;
+    let duplicatesSkipped = 0;
+    let failedRecords = 0;
+    let referencesVerified = false;
+    let vaultKeyRestored = false;
     try {
-      params.onProgress?.({
-        stage: 'downloading_backup',
-        progress: 0.12,
-      });
-      const verifiedPath = localFilePath ?? (await BackupEngine.ensureLocalBackupFile(selectedBackup));
-
-      params.onProgress?.({
-        stage: 'authenticating_backup',
-        progress: 0.24,
-      });
+      // Authentication and decryption already happened in the preview step;
+      // the stages reported here are the work actually performed now.
+      params.onProgress?.({ stage: 'validating_manifest', progress: 0.2 });
+      const verifiedPath =
+        localFilePath ??
+        (await BackupEngine.ensureLocalBackupFile(selectedBackup));
       const inspection = await CryptoBridge.inspectEncryptedBackup(verifiedPath);
-      if (!inspection.valid || !inspection.integrityVerified) {
+      if (
+        !inspection.valid ||
+        !inspection.integrityVerified ||
+        (inspection.backupId &&
+          inspection.backupId !== authenticatedManifest.backupId)
+      ) {
         throw new TeleDriveError(
           'STORAGE_ERROR',
           inspection.error ?? 'Backup verification failed.',
         );
       }
-
-      params.onProgress?.({
-        stage: 'decrypting_metadata',
-        progress: 0.36,
-      });
-
-      params.onProgress?.({
-        stage: 'validating_manifest',
-        progress: 0.5,
-      });
       const manifest = validateManifestStructure(authenticatedManifest);
 
       params.onProgress?.({
         stage: 'checking_telegram_references',
-        progress: 0.65,
+        progress: 0.45,
       });
       const filesByChat = new Map<string, number[]>();
       for (const f of manifest.files) {
@@ -470,44 +640,33 @@ export const RestoreEngine = {
       }
 
       const verifiedKeys = new Set<string>();
-      let telegramCheckOnline = false;
       const account = await TelegramClient.getAccountState();
+      referencesVerified = account.connected;
       if (account.connected) {
-        telegramCheckOnline = true;
         for (const [chatId, messageIds] of filesByChat.entries()) {
-          const valid = await TelegramClient.verifyMessageFiles(chatId, messageIds).catch(
-            () => [] as number[],
-          );
+          const valid = await TelegramClient.verifyMessageFiles(
+            chatId,
+            messageIds,
+          ).catch(() => [] as number[]);
           for (const mid of valid) verifiedKeys.add(`${chatId}:${mid}`);
         }
       }
 
-      params.onProgress?.({
-        stage: 'rebuilding_library',
-        progress: 0.82,
-      });
-
-      if (manifest.vaultKeyBase64) {
-        await CryptoBridge.importVaultKeyBase64(manifest.vaultKeyBase64).catch(
-          () => false,
-        );
-      }
-
-      let restoredFiles = 0;
-      let restoredFolders = 0;
-      let missingTelegramFiles = 0;
-      let unavailableReferences = 0;
-      let duplicatesSkipped = 0;
-      let failedRecords = 0;
-
       const restorableFiles: StoredFile[] = [];
       for (const f of manifest.files) {
-        if (!f.telegramChatId || !f.telegramMessageId || !f.telegramFileId) {
+        if (
+          !f.telegramChatId ||
+          !f.telegramMessageId ||
+          !f.telegramFileId ||
+          !f.ivBase64
+        ) {
+          // Without a Telegram reference or the GCM IV the content can
+          // never be downloaded/decrypted, so it is not restored.
           unavailableReferences += 1;
           continue;
         }
         if (
-          telegramCheckOnline &&
+          referencesVerified &&
           !verifiedKeys.has(`${f.telegramChatId}:${f.telegramMessageId}`)
         ) {
           missingTelegramFiles += 1;
@@ -515,6 +674,49 @@ export const RestoreEngine = {
         }
         restorableFiles.push(f);
       }
+
+      // Vault key handling happens before any library write, and a failed
+      // import aborts the restore instead of producing an index whose
+      // files cannot be decrypted.
+      const [existingFolders, existingFiles] = await Promise.all([
+        VaultRepository.listFolders(),
+        VaultRepository.listFiles(),
+      ]);
+      if (manifest.vaultKeyBase64) {
+        if (params.mode === 'merge' && existingFiles.length > 0) {
+          const hasCurrentKey = await CryptoBridge.hasVaultKey();
+          if (hasCurrentKey !== false) {
+            const currentKey = await CryptoBridge.exportVaultKeyBase64();
+            if (!currentKey) {
+              throw new TeleDriveError(
+                'CRYPTO_UNAVAILABLE',
+                'Current vault key could not be read; merge restore was not started.',
+              );
+            }
+            if (currentKey !== manifest.vaultKeyBase64) {
+              // One vault key serves the whole library: importing the
+              // backup key would orphan the existing files, and keeping
+              // the current key would orphan the restored ones.
+              throw new TeleDriveError(
+                'INVALID_SETTING',
+                'This backup uses a different vault key than the current library. ' +
+                  'Merge would make one set of files undecryptable; use Replace instead. Nothing was changed.',
+              );
+            }
+          }
+        }
+        vaultKeyRestored = await CryptoBridge.importVaultKeyBase64(
+          manifest.vaultKeyBase64,
+        );
+        if (!vaultKeyRestored) {
+          throw new TeleDriveError(
+            'CRYPTO_UNAVAILABLE',
+            'Vault key from the backup could not be imported; restoration was not started.',
+          );
+        }
+      }
+
+      params.onProgress?.({ stage: 'rebuilding_library', progress: 0.75 });
 
       if (params.mode === 'replace') {
         // Atomic transaction replaces local SQLite metadata WITHOUT touching Telegram cloud files
@@ -525,10 +727,6 @@ export const RestoreEngine = {
         restoredFolders = manifest.folders.length;
         restoredFiles = restorableFiles.length;
       } else {
-        const [existingFolders, existingFiles] = await Promise.all([
-          VaultRepository.listFolders(),
-          VaultRepository.listFiles(),
-        ]);
         const folderIds = new Set(existingFolders.map((d) => d.id));
         const fileIds = new Set(existingFiles.map((f) => f.id));
         const fileShas = new Set(existingFiles.map((f) => f.sha256));
@@ -560,28 +758,48 @@ export const RestoreEngine = {
         }
       }
 
-      params.onProgress?.({
-        stage: 'verifying_restoration',
-        progress: 0.94,
-      });
+      // Verify the rebuilt library actually contains the restored records
+      // before reporting any outcome.
+      params.onProgress?.({ stage: 'verifying_restoration', progress: 0.92 });
+      const [finalFolders, finalFiles] = await Promise.all([
+        VaultRepository.listFolders(),
+        VaultRepository.listFiles(),
+      ]);
+      const finalFolderIds = new Set(finalFolders.map((f) => f.id));
+      const finalFileIds = new Set(finalFiles.map((f) => f.id));
+      const finalFileShas = new Set(finalFiles.map((f) => f.sha256));
+      const missingFromLibrary =
+        manifest.folders.filter((f) => !finalFolderIds.has(f.id)).length +
+        restorableFiles.filter(
+          (f) => !finalFileIds.has(f.id) && !finalFileShas.has(f.sha256),
+        ).length;
+      if (missingFromLibrary > 0) {
+        failedRecords = Math.max(failedRecords, missingFromLibrary);
+      }
+
+      const partial =
+        missingTelegramFiles > 0 ||
+        unavailableReferences > 0 ||
+        failedRecords > 0 ||
+        !referencesVerified ||
+        (restorableFiles.length > 0 && !vaultKeyRestored);
 
       const finalResult: RestoreResultSummary = {
         backupId: manifest.backupId,
         mode: params.mode,
-        status: 'completed',
+        status: partial ? 'partial' : 'completed',
         restoredFiles,
         restoredFolders,
         missingTelegramFiles,
         unavailableReferences,
         duplicatesSkipped,
         failedRecords,
+        referencesVerified,
+        vaultKeyRestored,
       };
 
       RestoreSessionStore.setLastResult(finalResult);
-      params.onProgress?.({
-        stage: 'completed',
-        progress: 1,
-      });
+      params.onProgress?.({ stage: 'completed', progress: 1 });
       return finalResult;
     } catch (error) {
       const msg =
@@ -590,12 +808,14 @@ export const RestoreEngine = {
         backupId: selectedBackup.id,
         mode: params.mode,
         status: 'failed',
-        restoredFiles: 0,
-        restoredFolders: 0,
-        missingTelegramFiles: 0,
-        unavailableReferences: 0,
-        duplicatesSkipped: 0,
-        failedRecords: authenticatedManifest.files.length,
+        restoredFiles,
+        restoredFolders,
+        missingTelegramFiles,
+        unavailableReferences,
+        duplicatesSkipped,
+        failedRecords,
+        referencesVerified,
+        vaultKeyRestored,
         errorMessage: msg,
       };
       RestoreSessionStore.setLastResult(failedResult);

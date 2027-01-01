@@ -25,6 +25,7 @@ export interface RecentTimelineListProps {
   searchQuery: string;
   onOpenFile: (file: RecentFileItem) => void;
   onOpenMenu: (file: RecentFileItem) => void;
+  onLongPressFile?: (file: RecentFileItem) => void;
 }
 
 function renderFileIcon(category: RecentFileItem['category'], color: string) {
@@ -52,6 +53,7 @@ export function RecentTimelineList({
   searchQuery,
   onOpenFile,
   onOpenMenu,
+  onLongPressFile,
 }: RecentTimelineListProps) {
   const theme = useTeleDriveTheme();
   const { rtl, t } = useAppI18n();
@@ -105,6 +107,8 @@ export function RecentTimelineList({
                   accessibilityRole="button"
                   accessibilityLabel={`${file.name}.${file.extension}`}
                   onPress={() => onOpenFile(file)}
+                  delayLongPress={350}
+                  onLongPress={() => (onLongPressFile ?? onOpenMenu)(file)}
                   style={({ pressed }) => [
                     styles.rowMain,
                     { flexDirection: rtl ? 'row-reverse' : 'row' },

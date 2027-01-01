@@ -1,4 +1,11 @@
 export {
+  AppShellChrome,
+  MAIN_DESTINATION_KEYS,
+  ShellChromeProvider,
+  useShellChromeOverrides,
+  type ShellChromeOverrides,
+} from './AppShell';
+export {
   LiquidGlassSurface,
   LiquidGlassBackdrop,
   LiquidGlassGroup,

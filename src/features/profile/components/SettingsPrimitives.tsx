@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -16,15 +17,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppI18n } from '@/core/i18n';
 import {
   GlassModalSheet,
-  LiquidGlassBackdrop,
-  LiquidGlassSurface,
   PillSegmentedControl,
   PillSegmentedControlProps,
-  SafeBackdrop,
-  SafeButton,
   SafeSlider,
-  SafeSwitch,
 } from '@/ui/components';
+import { useReducedMotion } from '@/ui/hooks/useReducedMotion';
 import {
   TeleDriveElevation,
   TeleDriveIcons,
@@ -35,13 +32,17 @@ import {
 } from '@/ui/tokens';
 
 /**
- * BitChord-inspired Settings Design Kit for TeleDrive.
+ * Material 3 settings kit for TeleDrive, in the cream identity.
  *
- * Metrics aligned with BitChord's SettingsSheet / IosSwitch / AlertDialog:
- * - Inset rounded cards (`borderRadius: 14`, horizontal margin `16`, hairline inset dividers at `52`)
- * - Large scrollable `SettingsPageTitle`, uppercase muted `SettingsSectionHeader`, plain-language footer
- * - Animated iOS 26 capsule `SettingsSwitch` with press stretch and spring thumb
- * - Consistent `SettingsDialog`, `SettingsBottomSheet`, `SettingsSlider`, `SettingsSegmentedControl`, and `SettingsActionButton`
+ * M3 mapping onto the existing palette (no new hues):
+ * - surfaceContainer = theme.surface group cards, radius 16, hairline
+ *   dividers inset past the 40dp leading-icon container
+ * - primary = cream accent (dark) / graphite (light); onPrimary = onAccent
+ * - headline-medium page title, label-large section headers (no
+ *   letter-spacing/uppercase transforms, which break Arabic joining)
+ * - M3 switch (52x32 track, icon thumb), radio selection rows, filled /
+ *   tonal pill buttons, basic dialog (radius 28, end-aligned actions)
+ * Every control honours the OS reduce-motion setting.
  */
 
 const SETTINGS_MAX_WIDTH = 680;
@@ -73,10 +74,10 @@ export function SettingsSectionHeader({ title }: { title: string }) {
     <Text
       style={[
         styles.groupTitle,
-        { color: theme.textMuted, textAlign: rtl ? 'right' : 'left' },
+        { color: theme.accentSecondary, textAlign: rtl ? 'right' : 'left' },
       ]}
     >
-      {title.toUpperCase()}
+      {title}
     </Text>
   );
 }
@@ -95,7 +96,6 @@ export function SettingsSubmenuLayout({
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <LiquidGlassBackdrop style={styles.backdrop}>
         <View
           style={[
             styles.topBar,
@@ -113,7 +113,7 @@ export function SettingsSubmenuLayout({
             style={({ pressed }) => [
               styles.backBtn,
               {
-                backgroundColor: pressed ? theme.surfaceElevated : theme.surface,
+                backgroundColor: pressed ? theme.surfaceMuted : theme.surfaceElevated,
                 borderColor: theme.borderSubtle,
               },
             ]}
@@ -146,7 +146,6 @@ export function SettingsSubmenuLayout({
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </LiquidGlassBackdrop>
     </View>
   );
 }
@@ -228,6 +227,7 @@ export function SettingsRow({
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityState={onPress ? { disabled } : undefined}
       onPress={onPress}
+      android_ripple={interactive ? { color: theme.accentTint } : undefined}
       style={({ pressed }) => [
         styles.row,
         {
@@ -317,7 +317,7 @@ export function SettingsNavigationRow(
 export function SettingsDivider({ insetWithIcon = false }: { insetWithIcon?: boolean }) {
   const { rtl } = useAppI18n();
   const theme = useTeleDriveTheme();
-  const inset = insetWithIcon ? 52 : 16;
+  const inset = insetWithIcon ? 72 : 16;
   return (
     <View
       style={[
@@ -333,8 +333,9 @@ export function SettingsDivider({ insetWithIcon = false }: { insetWithIcon?: boo
 }
 
 /**
- * BitChord `IosSwitch`-inspired wide capsule switch with spring motion and
- * subtle press elongation along the travel axis.
+ * Material 3 switch: 52x32 track, 24dp thumb (16dp when off) with a
+ * check icon when on. Cream primary when on, surfaceContainerHighest
+ * with an outline when off. Thumb travel collapses under reduce motion.
  */
 export function SettingsSwitch({
   value,
@@ -348,15 +349,65 @@ export function SettingsSwitch({
   accessibilityLabel?: string;
 }) {
   const theme = useTeleDriveTheme();
+  const { rtl } = useAppI18n();
+  const reducedMotion = useReducedMotion();
+  const progress = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (reducedMotion) {
+      progress.setValue(value ? 1 : 0);
+      return;
+    }
+    const animation = Animated.timing(progress, {
+      toValue: value ? 1 : 0,
+      duration: 160,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [value, reducedMotion, progress]);
+
+  const thumbTranslate = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, rtl ? -20 : 20],
+  });
+  const thumbScale = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.67, 1],
+  });
 
   return (
-    <SafeSwitch
-      checked={value}
-      onCheckedChange={onValueChange}
+    <Pressable
       disabled={disabled}
-      tint={theme.accent}
+      accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
-    />
+      accessibilityState={{ checked: value, disabled }}
+      onPress={() => onValueChange(!value)}
+      hitSlop={8}
+      style={[
+        styles.switchTrack,
+        {
+          flexDirection: rtl ? 'row-reverse' : 'row',
+          backgroundColor: value ? theme.accent : theme.surfaceMuted,
+          borderColor: value ? theme.accent : theme.borderStrong,
+          opacity: disabled ? 0.45 : 1,
+        },
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.switchThumb,
+          {
+            backgroundColor: value ? theme.onAccent : theme.textMuted,
+            transform: [{ translateX: thumbTranslate }, { scale: thumbScale }],
+          },
+        ]}
+      >
+        {value ? (
+          <Check size={14} color={theme.accent} strokeWidth={3} />
+        ) : null}
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -379,22 +430,29 @@ export function SettingsSwitchRow({
   const theme = useTeleDriveTheme();
 
   return (
-    <Pressable
-      disabled={disabled}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: value, disabled }}
-      onPress={() => onValueChange(!value)}
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.row,
         {
           flexDirection: rtl ? 'row-reverse' : 'row',
           opacity: disabled ? 0.45 : 1,
         },
-        pressed && !disabled && { backgroundColor: theme.surfaceElevated },
       ]}
     >
-      {icon ? <View style={styles.iconSlot}>{icon}</View> : null}
+      {icon ? (
+        <View
+          style={[
+            styles.iconSlot,
+            {
+              backgroundColor: theme.accentTint,
+              borderColor: theme.borderAccent,
+              borderWidth: StyleSheet.hairlineWidth,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+      ) : null}
       <View style={styles.rowText}>
         <Text
           numberOfLines={1}
@@ -423,7 +481,7 @@ export function SettingsSwitchRow({
         disabled={disabled}
         accessibilityLabel={label}
       />
-    </Pressable>
+    </View>
   );
 }
 
@@ -446,7 +504,7 @@ export function SettingsSelectableRow({
   return (
     <Pressable
       disabled={disabled}
-      accessibilityRole="button"
+      accessibilityRole="radio"
       accessibilityState={{ selected, disabled }}
       onPress={onPress}
       style={({ pressed }) => [
@@ -480,13 +538,16 @@ export function SettingsSelectableRow({
           </Text>
         ) : null}
       </View>
-      {selected ? (
-        <Check
-          size={18}
-          color={theme.accent}
-          strokeWidth={TeleDriveIcons.strokeWidth}
-        />
-      ) : null}
+      <View
+        style={[
+          styles.radioOuter,
+          { borderColor: selected ? theme.accent : theme.borderStrong },
+        ]}
+      >
+        {selected ? (
+          <View style={[styles.radioInner, { backgroundColor: theme.accent }]} />
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -564,7 +625,20 @@ export function SettingsSlider({
   return (
     <View style={styles.sliderWrap}>
       <View style={[styles.sliderHeader, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
-        {icon ? <View style={styles.iconSlot}>{icon}</View> : null}
+        {icon ? (
+        <View
+          style={[
+            styles.iconSlot,
+            {
+              backgroundColor: theme.accentTint,
+              borderColor: theme.borderAccent,
+              borderWidth: StyleSheet.hairlineWidth,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+      ) : null}
         <View style={styles.rowText}>
           <Text
             style={[
@@ -590,7 +664,7 @@ export function SettingsSlider({
         </Text>
       </View>
 
-      <View style={[styles.sliderHitArea, icon ? { marginStart: 36 } : undefined]}>
+      <View style={[styles.sliderHitArea, icon ? { marginStart: 56 } : undefined]}>
         <SafeSlider
           value={value}
           onValueChange={onValueChange}
@@ -631,6 +705,7 @@ export function SettingsActionButton({
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         onPress={onPress}
+        android_ripple={{ color: theme.accentTint }}
         style={({ pressed }) => [
           styles.destructiveRow,
           { opacity: disabled ? 0.45 : 1 },
@@ -643,52 +718,31 @@ export function SettingsActionButton({
   }
 
   const isPrimary = variant === 'primary';
-  if (!icon) {
-    return (
-      <View style={styles.glassBtnWrap}>
-        <SafeButton
-          label={label}
-          variant={isPrimary ? 'filled' : 'glass'}
-          size="large"
-          tint={isPrimary ? theme.accent : undefined}
-          disabled={disabled}
-          onPress={onPress}
-        />
-      </View>
-    );
-  }
-
   return (
     <Pressable
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       onPress={onPress}
+      android_ripple={{ color: theme.accentTint, borderless: false }}
       style={({ pressed }) => [
-        { opacity: disabled ? 0.45 : pressed ? 0.86 : 1 },
+        styles.actionBtn,
+        {
+          flexDirection: rtl ? 'row-reverse' : 'row',
+          backgroundColor: isPrimary ? theme.accent : theme.surfaceElevated,
+          opacity: disabled ? 0.45 : pressed ? 0.88 : 1,
+        },
       ]}
     >
-      <LiquidGlassSurface
-        variant={isPrimary ? 'cream' : 'regular'}
-        radius={TeleDriveRadii.md}
-        interactive
+      {icon}
+      <Text
         style={[
-          styles.actionBtn,
-          {
-            flexDirection: rtl ? 'row-reverse' : 'row',
-          },
+          styles.actionBtnText,
+          { color: isPrimary ? theme.onAccent : theme.textPrimary },
         ]}
       >
-        {icon}
-        <Text
-          style={[
-            styles.actionBtnText,
-            { color: isPrimary ? theme.onAccent : theme.textPrimary },
-          ]}
-        >
-          {label}
-        </Text>
-      </LiquidGlassSurface>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -719,7 +773,8 @@ export interface SettingsDialogAction {
 }
 
 /**
- * Centered Liquid Glass alert dialog with an Android Backdrop sibling.
+ * Material 3 basic dialog: radius-28 surface, headline + supporting
+ * text, end-aligned text-button actions over a scrim.
  */
 export function SettingsDialog({
   visible,
@@ -734,74 +789,86 @@ export function SettingsDialog({
   actions: SettingsDialogAction[];
   onDismiss: () => void;
 }) {
+  const { rtl } = useAppI18n();
   const theme = useTeleDriveTheme();
+  const reducedMotion = useReducedMotion();
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       statusBarTranslucent
       onRequestClose={onDismiss}
     >
       <View style={styles.dialogBackdrop}>
-        <SafeBackdrop
+        <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: theme.glassScrim }]}
+          onPress={onDismiss}
         />
-        <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
-        <LiquidGlassSurface
-          variant="elevated"
-          radius={20}
+        <View
           style={[
             styles.dialogCard,
+            { backgroundColor: theme.surfaceElevated },
             TeleDriveElevation.sheet,
           ]}
         >
           <View style={styles.dialogHeader}>
-            <Text style={[styles.dialogTitle, { color: theme.textPrimary }]}>
+            <Text
+              style={[
+                styles.dialogTitle,
+                { color: theme.textPrimary, textAlign: rtl ? 'right' : 'left' },
+              ]}
+            >
               {title}
             </Text>
             {message ? (
-              <Text style={[styles.dialogMessage, { color: theme.textSecondary }]}>
+              <Text
+                style={[
+                  styles.dialogMessage,
+                  { color: theme.textSecondary, textAlign: rtl ? 'right' : 'left' },
+                ]}
+              >
                 {message}
               </Text>
             ) : null}
           </View>
-
-          {actions.map((act, idx) => {
-            const isDestructive = act.role === 'destructive';
-            const isCancel = act.role === 'cancel';
-            return (
-              <React.Fragment key={`${idx}-${act.label}`}>
-                <View style={[styles.dialogRule, { backgroundColor: theme.borderSubtle }]} />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={act.onPress}
-                  style={({ pressed }) => [
-                    styles.dialogActionRow,
-                    pressed && { backgroundColor: theme.accentTint },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.dialogActionLabel,
-                      {
-                        color: isDestructive
+          <View
+            style={[
+              styles.dialogActions,
+              { flexDirection: rtl ? 'row-reverse' : 'row' },
+            ]}
+          >
+            {actions.map((act, idx) => (
+              <Pressable
+                key={`${idx}-${act.label}`}
+                accessibilityRole="button"
+                onPress={act.onPress}
+                android_ripple={{ color: theme.accentTint, borderless: true }}
+                style={({ pressed }) => [
+                  styles.dialogActionBtn,
+                  pressed && { backgroundColor: theme.accentTint },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.dialogActionLabel,
+                    {
+                      color:
+                        act.role === 'destructive'
                           ? theme.danger
-                          : isCancel
+                          : act.role === 'cancel'
                             ? theme.textSecondary
                             : theme.accent,
-                        fontWeight: isCancel ? '500' : '600',
-                      },
-                    ]}
-                  >
-                    {act.label}
-                  </Text>
-                </Pressable>
-              </React.Fragment>
-            );
-          })}
-        </LiquidGlassSurface>
+                    },
+                  ]}
+                >
+                  {act.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       </View>
     </Modal>
   );
@@ -870,19 +937,16 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  backdrop: {
-    flex: 1,
-  },
   topBar: {
     paddingHorizontal: TeleDriveSpacing.md,
     paddingBottom: 4,
     alignItems: 'center',
   },
+  // M3 icon button: 40dp tonal circle inside a 48dp touch target (hitSlop).
   backBtn: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: TeleDriveRadii.pill,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -896,51 +960,54 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   submenuBody: {
-    gap: TeleDriveSpacing.md,
+    gap: TeleDriveSpacing.lg,
   },
+  // M3 headline-medium.
   pageTitle: {
-    fontSize: 31,
-    lineHeight: 37,
-    fontWeight: '700',
-    letterSpacing: -0.6,
-    paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 6,
+    fontSize: 28,
+    lineHeight: 36,
+    fontWeight: '600',
+    paddingHorizontal: 4,
+    paddingTop: 8,
+    paddingBottom: 16,
     writingDirection: 'auto',
   },
   groupWrap: {
     gap: 8,
   },
+  // M3 label-large section header. No letter-spacing/uppercase: both
+  // break Arabic letter joining.
   groupTitle: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '600',
-    letterSpacing: 0.2,
-    paddingHorizontal: 20,
-    marginTop: 6,
+    paddingHorizontal: 4,
+    marginTop: 4,
     writingDirection: 'auto',
   },
   groupFooter: {
     ...TeleDriveTypography.caption,
-    paddingHorizontal: 20,
+    paddingHorizontal: 4,
     writingDirection: 'auto',
   },
+  // M3 surfaceContainer card.
   groupCard: {
-    marginHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     overflow: 'hidden',
   },
+  // M3 one/two-line list item.
   row: {
-    minHeight: 60,
+    minHeight: 56,
     paddingHorizontal: TeleDriveSpacing.md,
-    paddingVertical: 12,
+    paddingVertical: 8,
     alignItems: 'center',
-    gap: 14,
+    gap: 16,
   },
+  // M3 40dp leading-icon container.
   iconSlot: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
+    width: 40,
+    height: 40,
+    borderRadius: TeleDriveRadii.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -952,32 +1019,67 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  // M3 body-large.
   rowLabel: {
-    ...TeleDriveTypography.callout,
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: '400',
     writingDirection: 'auto',
   },
+  // M3 body-medium supporting text.
   rowSubtitle: {
-    ...TeleDriveTypography.caption,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '400',
     writingDirection: 'auto',
   },
   rowValueInline: {
-    ...TeleDriveTypography.callout,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '400',
     maxWidth: '45%',
     writingDirection: 'auto',
   },
   badge: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 5,
+    borderRadius: TeleDriveRadii.pill,
   },
   badgeText: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 16,
     fontWeight: '600',
-    letterSpacing: 0.3,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
+  },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  switchTrack: {
+    width: 52,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  switchThumb: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segmentWrap: {
     padding: TeleDriveSpacing.sm,
@@ -990,51 +1092,38 @@ const styles = StyleSheet.create({
   },
   sliderHeader: {
     alignItems: 'center',
-    gap: 14,
+    gap: 16,
   },
   sliderHitArea: {
     height: 28,
     justifyContent: 'center',
     position: 'relative',
   },
-  sliderTrack: {
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  sliderFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  sliderThumb: {
-    position: 'absolute',
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    top: 5,
-  },
+  // M3 filled/tonal button.
   actionBtn: {
-    height: 46,
+    minHeight: 48,
     borderRadius: TeleDriveRadii.pill,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: TeleDriveSpacing.md,
+    paddingHorizontal: TeleDriveSpacing.lg,
+    overflow: 'hidden',
   },
   actionBtnText: {
-    ...TeleDriveTypography.callout,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '600',
   },
   destructiveRow: {
-    minHeight: 50,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 14,
   },
   destructiveLabel: {
-    ...TeleDriveTypography.callout,
-    fontWeight: '600',
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: '500',
   },
   dialogBackdrop: {
     flex: 1,
@@ -1042,58 +1131,57 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: TeleDriveSpacing.lg,
   },
+  // M3 basic dialog.
   dialogCard: {
     width: '100%',
-    maxWidth: 300,
-    overflow: 'hidden',
+    maxWidth: 320,
+    borderRadius: 28,
+    padding: 24,
+    gap: 16,
   },
   dialogHeader: {
-    paddingHorizontal: 18,
-    paddingVertical: 18,
-    alignItems: 'center',
-    gap: 6,
+    gap: 16,
   },
   dialogTitle: {
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: '400',
     writingDirection: 'auto',
   },
   dialogMessage: {
-    fontSize: 13,
-    lineHeight: 18,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
     writingDirection: 'auto',
   },
-  dialogRule: {
-    height: StyleSheet.hairlineWidth,
+  dialogActions: {
+    justifyContent: 'flex-end',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  dialogActionRow: {
-    height: 46,
+  dialogActionBtn: {
+    minHeight: 40,
+    borderRadius: TeleDriveRadii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   dialogActionLabel: {
-    fontSize: 16,
+    fontSize: 14,
     lineHeight: 20,
+    fontWeight: '600',
   },
   sheetScroll: {
     maxHeight: 360,
   },
   banner: {
-    borderRadius: 12,
+    borderRadius: 16,
     paddingHorizontal: TeleDriveSpacing.md,
     paddingVertical: TeleDriveSpacing.sm,
     borderWidth: 1,
   },
   bannerText: {
-    ...TeleDriveTypography.caption,
+    fontSize: 14,
+    lineHeight: 20,
     writingDirection: 'auto',
-  },
-  glassBtnWrap: {
-    alignSelf: 'stretch',
-    alignItems: 'center',
   },
 });

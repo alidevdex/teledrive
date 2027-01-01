@@ -76,6 +76,11 @@ jest.mock('expo', () => {
     ),
     encryptFile: jest.fn(),
     decryptFile: jest.fn(),
+    hasVaultKey: jest.fn(async () => true),
+    exportVaultKeyBase64: jest.fn(async () =>
+      Buf.alloc(32, 7).toString('base64'),
+    ),
+    importVaultKeyBase64: jest.fn(async () => true),
     generateRecoveryKey: jest.fn(async () => {
       const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       const raw = c.randomBytes(28);
@@ -618,6 +623,7 @@ describe('TeleDrive Encrypted Backup & Restore System', () => {
       telegramChatId: '-100999',
       telegramMessageId: 701,
       telegramFileId: 'tg_701',
+      ivBase64: 'AQEBAQEBAQEBAQEB',
       isEncrypted: true,
       createdAt: 1000,
       modifiedAt: 1000,
@@ -634,6 +640,7 @@ describe('TeleDrive Encrypted Backup & Restore System', () => {
       telegramChatId: '-100999',
       telegramMessageId: 9999, // Does NOT exist on Telegram mock
       telegramFileId: 'tg_9999',
+      ivBase64: 'AgICAgICAgICAgIC',
       isEncrypted: true,
       createdAt: 2000,
       modifiedAt: 2000,
@@ -692,7 +699,9 @@ describe('TeleDrive Encrypted Backup & Restore System', () => {
 
     // Replace restore rebuilds ONLY existing valid files and preserves cloud files
     const result = await RestoreEngine.executeRestore({ mode: 'replace' });
-    expect(result.status).toBe('completed');
+    // One referenced file is missing from Telegram, so the restore is
+    // honestly reported as partial, not completed.
+    expect(result.status).toBe('partial');
     expect(result.restoredFiles).toBe(1);
     expect(result.restoredFolders).toBe(1);
     expect(result.missingTelegramFiles).toBe(1);

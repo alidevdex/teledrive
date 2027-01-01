@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } fr
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppStateProvider, useTeleDriveState } from '@/core/AppStateProvider';
@@ -10,7 +10,14 @@ import { resolveAuthRedirect } from '@/core/authGuard';
 import { isWebPreviewMode } from '@/core/webPreviewData';
 import { ProductTourOverlay } from '@/features/onboarding/ProductTourOverlay';
 import { UpdatePromptModal } from '@/features/updates/UpdatePromptModal';
-import { TeleDriveCinematicSplash } from '@/ui/components';
+import {
+  AppShellChrome,
+  LiquidGlassBackdrop,
+  MAIN_DESTINATION_KEYS,
+  ShellChromeProvider,
+  TeleDriveCinematicSplash,
+} from '@/ui/components';
+import { useReducedMotion } from '@/ui/hooks/useReducedMotion';
 import { useTeleDriveTheme } from '@/ui/tokens';
 import {
   startUpdateManagerMonitors,
@@ -18,6 +25,18 @@ import {
 } from '@/updates';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/**
+ * خط ثمانية (Thmanyah Sans) is the intended app typeface; token styles
+ * in src/ui/tokens/typography.ts name its weights. The font binaries
+ * (assets/fonts/*.otf) are not in this branch yet — they must be
+ * uploaded through the GitHub web UI, then loaded here with expo-font
+ * useFonts. Until then the named families fall back to the system
+ * font, and these defaults keep every Text/TextInput consistent.
+ */
+const defaultTextStyle = { fontFamily: 'ThmanyahSans-Regular' };
+(Text as unknown as { defaultProps?: object }).defaultProps = { style: defaultTextStyle };
+(TextInput as unknown as { defaultProps?: object }).defaultProps = { style: defaultTextStyle };
 
 /**
  * Root error boundary: a startup render error must show an honest,
@@ -70,6 +89,8 @@ function ThemedRoot() {
   const pathname = usePathname();
   const theme = useTeleDriveTheme();
   const previewMode = isWebPreviewMode();
+  const reducedMotion = useReducedMotion();
+  const mainDestination = MAIN_DESTINATION_KEYS[pathname];
   const [showSplash, setShowSplash] = useState(!previewMode);
   const startupCheckedRef = useRef(false);
   const handleSplashFinish = useCallback(() => {
@@ -150,17 +171,32 @@ function ThemedRoot() {
           </Text>
         </View>
       ) : null}
+      {/*
+        Persistent shell: one glass backdrop wraps the navigator and the
+        bottom navigation / upload action are mounted once here, outside
+        the screens. Main destinations switch with no full-screen fade
+        (the previous full-screen fade + per-screen nav/backdrop remount
+        was the visible flash); pushed screens keep the short beta fade,
+        and reduced motion disables every transition.
+      */}
+      <LiquidGlassBackdrop style={{ flex: 1 }}>
       <Stack
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.bg },
-          animation: 'fade',
+          animation: reducedMotion ? 'none' : 'fade',
           animationDuration: 120,
         }}
       >
         <Stack.Screen name="index" options={{ animation: 'none' }} />
-        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-        <Stack.Screen name="auth" options={{ animation: 'fade' }} />
+        <Stack.Screen
+          name="onboarding"
+          options={{ animation: reducedMotion ? 'none' : 'fade' }}
+        />
+        <Stack.Screen
+          name="auth"
+          options={{ animation: reducedMotion ? 'none' : 'fade' }}
+        />
         <Stack.Screen name="files" options={{ animation: 'none' }} />
         <Stack.Screen name="recent" options={{ animation: 'none' }} />
         <Stack.Screen name="profile" options={{ animation: 'none' }} />
@@ -184,6 +220,8 @@ function ThemedRoot() {
         <Stack.Screen name="settings/appearance" />
         <Stack.Screen name="settings/about" />
       </Stack>
+      <AppShellChrome activeKey={mainDestination ?? 'home'} visible={Boolean(mainDestination)} />
+      </LiquidGlassBackdrop>
       {!previewMode && account.connected ? <ProductTourOverlay /> : null}
       {!previewMode ? <UpdatePromptModal /> : null}
       {!previewMode ? (
@@ -198,6 +236,8 @@ function ThemedRoot() {
 }
 
 export default function RootLayout() {
+  // TODO(fonts): once assets/fonts/*.otf land in this branch, load them
+  // with useFonts from expo-font and hold the splash until they resolve.
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
@@ -205,7 +245,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AppStateProvider>
-        <ThemedRoot />
+        <ShellChromeProvider>
+          <ThemedRoot />
+        </ShellChromeProvider>
       </AppStateProvider>
     </SafeAreaProvider>
   );

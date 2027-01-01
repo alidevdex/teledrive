@@ -34,6 +34,9 @@ export interface FilesBrowserContentProps {
   onOpenFile: (file: FilesFileNode) => void;
   onFileMenu: (file: FilesFileNode) => void;
   onToggleSelect: (id: string) => void;
+  /** Long press: select the item and open its context menu. */
+  onFolderLongPress?: (folder: FilesFolderNode) => void;
+  onFileLongPress?: (file: FilesFileNode) => void;
 }
 
 function renderFileVisual(file: FilesFileNode, iconColor: string) {
@@ -76,6 +79,8 @@ export function FilesBrowserContent({
   onOpenFile,
   onFileMenu,
   onToggleSelect,
+  onFolderLongPress,
+  onFileLongPress,
 }: FilesBrowserContentProps) {
   const theme = useTeleDriveTheme();
   const { rtl, t } = useAppI18n();
@@ -118,7 +123,7 @@ export function FilesBrowserContent({
                     style={[
                       styles.gridTile,
                       {
-                        backgroundColor: selected ? theme.surfaceElevated : theme.surface,
+                        backgroundColor: selected ? theme.accentTint : theme.surface,
                         borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                       },
                     ]}
@@ -132,10 +137,12 @@ export function FilesBrowserContent({
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={folder.name}
+                        accessibilityState={{ selected }}
+                        delayLongPress={350}
                         onPress={() =>
                           selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
                         }
-                        onLongPress={() => onToggleSelect(folder.id)}
+                        onLongPress={() => (onFolderLongPress ? onFolderLongPress(folder) : onToggleSelect(folder.id))}
                         style={({ pressed }) => [
                           styles.folderBadge,
                           {
@@ -179,10 +186,12 @@ export function FilesBrowserContent({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={folder.name}
+                      accessibilityState={{ selected }}
+                      delayLongPress={350}
                       onPress={() =>
                         selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
                       }
-                      onLongPress={() => onToggleSelect(folder.id)}
+                      onLongPress={() => (onFolderLongPress ? onFolderLongPress(folder) : onToggleSelect(folder.id))}
                       style={({ pressed }) => [pressed && { opacity: 0.72 }]}
                     >
                       <Text
@@ -219,7 +228,7 @@ export function FilesBrowserContent({
                     style={[
                       styles.gridTile,
                       {
-                        backgroundColor: selected ? theme.surfaceElevated : theme.surface,
+                        backgroundColor: selected ? theme.accentTint : theme.surface,
                         borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                       },
                     ]}
@@ -233,10 +242,12 @@ export function FilesBrowserContent({
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`${file.name}.${file.extension}`}
+                        accessibilityState={{ selected }}
+                        delayLongPress={350}
                         onPress={() =>
                           selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
                         }
-                        onLongPress={() => onToggleSelect(file.id)}
+                        onLongPress={() => (onFileLongPress ? onFileLongPress(file) : onToggleSelect(file.id))}
                         style={({ pressed }) => [
                           styles.fileBadge,
                           { backgroundColor: selected ? theme.accent : theme.surfaceElevated },
@@ -273,10 +284,12 @@ export function FilesBrowserContent({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`${file.name}.${file.extension}`}
+                      accessibilityState={{ selected }}
+                      delayLongPress={350}
                       onPress={() =>
                         selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
                       }
-                      onLongPress={() => onToggleSelect(file.id)}
+                      onLongPress={() => (onFileLongPress ? onFileLongPress(file) : onToggleSelect(file.id))}
                       style={({ pressed }) => [pressed && { opacity: 0.72 }]}
                     >
                       <Text
@@ -319,7 +332,7 @@ export function FilesBrowserContent({
                     styles.listRow,
                     {
                       flexDirection: rtl ? 'row-reverse' : 'row',
-                      backgroundColor: selected ? theme.surfaceElevated : theme.surface,
+                      backgroundColor: selected ? theme.accentTint : theme.surface,
                       borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                     },
                   ]}
@@ -327,10 +340,12 @@ export function FilesBrowserContent({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={folder.name}
+                    accessibilityState={{ selected }}
+                    delayLongPress={350}
                     onPress={() =>
                       selectionMode ? onToggleSelect(folder.id) : onOpenFolder(folder)
                     }
-                    onLongPress={() => onToggleSelect(folder.id)}
+                    onLongPress={() => (onFolderLongPress ? onFolderLongPress(folder) : onToggleSelect(folder.id))}
                     style={({ pressed }) => [
                       styles.rowMain,
                       { flexDirection: rtl ? 'row-reverse' : 'row' },
@@ -413,7 +428,7 @@ export function FilesBrowserContent({
                     styles.listRow,
                     {
                       flexDirection: rtl ? 'row-reverse' : 'row',
-                      backgroundColor: selected ? theme.surfaceElevated : theme.surface,
+                      backgroundColor: selected ? theme.accentTint : theme.surface,
                       borderColor: selected ? theme.borderAccent : theme.borderSubtle,
                     },
                   ]}
@@ -421,10 +436,12 @@ export function FilesBrowserContent({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${file.name}.${file.extension}`}
+                    accessibilityState={{ selected }}
+                    delayLongPress={350}
                     onPress={() =>
                       selectionMode ? onToggleSelect(file.id) : onOpenFile(file)
                     }
-                    onLongPress={() => onToggleSelect(file.id)}
+                    onLongPress={() => (onFileLongPress ? onFileLongPress(file) : onToggleSelect(file.id))}
                     style={({ pressed }) => [
                       styles.rowMain,
                       { flexDirection: rtl ? 'row-reverse' : 'row' },

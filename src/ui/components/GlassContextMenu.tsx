@@ -14,52 +14,114 @@ import { LiquidGlassSurface } from './LiquidGlassSurface';
 export interface ContextMenuItem {
   key: string;
   label: string;
+  /** Optional second line (Material 3 supporting text), e.g. why disabled. */
+  supportingText?: string;
   icon?: React.ReactNode;
   destructive?: boolean;
+  disabled?: boolean;
+  /** Render a divider above this item to separate action groups. */
+  dividerBefore?: boolean;
   onPress: () => void;
 }
 
 export interface GlassContextMenuProps {
   items: ContextMenuItem[];
+  /** Optional header shown above the items (name + meta of the target). */
+  headerTitle?: string;
+  headerSupportingText?: string;
 }
 
 /**
- * Translucent Liquid Glass context menu for file & folder actions.
+ * Material 3 menu in the cream Liquid Glass identity: 48dp items with
+ * leading icons, grouped by dividers, destructive actions in the error
+ * colour, and disabled actions dimmed with their reason as supporting text.
  */
-export function GlassContextMenu({ items }: GlassContextMenuProps) {
+export function GlassContextMenu({
+  items,
+  headerTitle,
+  headerSupportingText,
+}: GlassContextMenuProps) {
   const { rtl } = useAppI18n();
   const theme = useTeleDriveTheme();
+  const rowDirection = rtl ? 'row-reverse' : 'row';
+  const textAlign = rtl ? 'right' : 'left';
 
   return (
     <LiquidGlassSurface
       variant="elevated"
-      radius={TeleDriveRadii.md}
+      radius={TeleDriveRadii.lg}
       style={[styles.menu, TeleDriveElevation.menu]}
     >
-      {items.map((item, idx) => (
+      {headerTitle ? (
+        <View style={styles.header}>
+          <Text
+            numberOfLines={1}
+            style={[styles.headerTitle, { color: theme.textPrimary, textAlign }]}
+          >
+            {headerTitle}
+          </Text>
+          {headerSupportingText ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.headerSupporting, { color: theme.textMuted, textAlign }]}
+            >
+              {headerSupportingText}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      {items.map((item) => (
         <React.Fragment key={item.key}>
-          {idx > 0 ? (
+          {item.dividerBefore ? (
             <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
           ) : null}
           <Pressable
             accessibilityRole="menuitem"
+            accessibilityLabel={
+              item.supportingText ? `${item.label}. ${item.supportingText}` : item.label
+            }
+            accessibilityState={{ disabled: item.disabled === true }}
+            disabled={item.disabled}
             onPress={item.onPress}
             style={({ pressed }) => [
               styles.item,
-              { flexDirection: rtl ? 'row-reverse' : 'row' },
-              pressed && { backgroundColor: theme.surfaceMuted },
+              { flexDirection: rowDirection },
+              item.disabled && styles.itemDisabled,
+              pressed &&
+                !item.disabled && {
+                  backgroundColor: item.destructive
+                    ? theme.dangerSurface
+                    : theme.accentTint,
+                },
             ]}
           >
             {item.icon ? <View style={styles.iconSlot}>{item.icon}</View> : null}
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.label,
-                { color: item.destructive ? theme.danger : theme.textPrimary },
-              ]}
-            >
-              {item.label}
-            </Text>
+            <View style={styles.labelColumn}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.label,
+                  {
+                    color: item.destructive ? theme.danger : theme.textPrimary,
+                    textAlign,
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+              {item.supportingText ? (
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.supporting,
+                    { color: theme.textMuted, textAlign },
+                  ]}
+                >
+                  {item.supportingText}
+                </Text>
+              ) : null}
+            </View>
           </Pressable>
         </React.Fragment>
       ))}
@@ -69,26 +131,56 @@ export function GlassContextMenu({ items }: GlassContextMenuProps) {
 
 const styles = StyleSheet.create({
   menu: {
-    minWidth: 210,
-    paddingVertical: 4,
+    minWidth: 240,
+    paddingVertical: TeleDriveSpacing.xs,
+    overflow: 'hidden',
+  },
+  header: {
+    paddingHorizontal: TeleDriveSpacing.md,
+    paddingTop: TeleDriveSpacing.xs,
+    paddingBottom: TeleDriveSpacing.sm,
+    gap: 2,
+  },
+  headerTitle: {
+    ...TeleDriveTypography.headline,
+    writingDirection: 'auto',
+  },
+  headerSupporting: {
+    ...TeleDriveTypography.caption,
+    fontVariant: ['tabular-nums'],
+    writingDirection: 'auto',
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    marginHorizontal: TeleDriveSpacing.sm,
+    marginVertical: TeleDriveSpacing.xxs,
+    marginHorizontal: TeleDriveSpacing.md,
   },
   item: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: TeleDriveSpacing.md,
+    paddingVertical: TeleDriveSpacing.xs,
     alignItems: 'center',
     gap: TeleDriveSpacing.sm,
   },
+  itemDisabled: {
+    opacity: 0.38,
+  },
   iconSlot: {
-    width: 20,
+    width: 24,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  labelColumn: {
+    flex: 1,
+    gap: 1,
   },
   label: {
-    ...TeleDriveTypography.callout,
-    flex: 1,
+    ...TeleDriveTypography.body,
+    fontWeight: '500',
+    writingDirection: 'auto',
+  },
+  supporting: {
+    ...TeleDriveTypography.caption,
     writingDirection: 'auto',
   },
 });

@@ -52,6 +52,10 @@ export interface AppStrings {
     downloadCompleteBody: (fileName: string) => string;
     downloadCount: (count: number) => string;
     downloadFailedTitle: string;
+    clearSelection: string;
+    bulkPartialTitle: string;
+    bulkPartialBody: (succeeded: number, failed: number) => string;
+    bulkFailedTitle: string;
   };
   recent: {
     title: string;
@@ -93,6 +97,22 @@ export interface AppStrings {
     notOpenedYet: string;
     items: string;
     created: string;
+    share: string;
+    notUploadedYet: string;
+    encryption: string;
+    encrypted: string;
+    notEncrypted: string;
+    totalSize: string;
+    deleteItemTitle: (name: string) => string;
+    deleteItemsTitle: (count: number) => string;
+    deleteFileBody: string;
+    deleteFolderBody: (itemCount: number) => string;
+    deleteItemsBody: (count: number) => string;
+    deleteFailedTitle: string;
+    moveFailedTitle: string;
+    renameFailedTitle: string;
+    openFailedTitle: string;
+    shareFailedTitle: string;
   };
   uploadMenu: {
     newFolder: string;
@@ -413,6 +433,7 @@ export interface AppStrings {
     stageRebuilding: string;
     stageVerifying: string;
     stageCompleted: string;
+    stagePartial: string;
     stageFailed: string;
     restoredFilesCount: string;
     restoredFoldersCount: string;
@@ -475,6 +496,11 @@ const EN: AppStrings = {
     downloadCount: (count) =>
       `${count} encrypted ${count === 1 ? 'file' : 'files'} saved to Downloads/TeleDrive.`,
     downloadFailedTitle: 'Download failed',
+    clearSelection: 'Clear selection',
+    bulkPartialTitle: 'Some items could not be processed',
+    bulkPartialBody: (succeeded, failed) =>
+      `${succeeded} succeeded and ${failed} failed. The failed items stay selected.`,
+    bulkFailedTitle: 'Action failed',
   },
   recent: {
     title: 'Recent',
@@ -516,6 +542,26 @@ const EN: AppStrings = {
     notOpenedYet: 'Not opened yet',
     items: 'Items',
     created: 'Created',
+    share: 'Share',
+    notUploadedYet: 'Not uploaded to Telegram yet',
+    encryption: 'Encryption',
+    encrypted: 'Encrypted',
+    notEncrypted: 'Not encrypted',
+    totalSize: 'Total size',
+    deleteItemTitle: (name) => `Delete “${name}”?`,
+    deleteItemsTitle: (count) => `Delete ${count} items?`,
+    deleteFileBody: 'This file will be permanently deleted. This cannot be undone.',
+    deleteFolderBody: (itemCount) =>
+      itemCount > 0
+        ? `This folder and the ${itemCount} item(s) inside it will be permanently deleted. This cannot be undone.`
+        : 'This folder will be permanently deleted. This cannot be undone.',
+    deleteItemsBody: (count) =>
+      `${count} item(s) will be permanently deleted, including anything inside selected folders. This cannot be undone.`,
+    deleteFailedTitle: 'Delete failed',
+    moveFailedTitle: 'Move failed',
+    renameFailedTitle: 'Rename failed',
+    openFailedTitle: 'Could not open file',
+    shareFailedTitle: 'Share failed',
   },
   uploadMenu: {
     newFolder: 'New folder',
@@ -845,6 +891,7 @@ const EN: AppStrings = {
     stageRebuilding: 'Rebuilding Library',
     stageVerifying: 'Verifying Restoration',
     stageCompleted: 'Completed',
+    stagePartial: 'Partially completed',
     stageFailed: 'Failed',
     restoredFilesCount: 'Restored files',
     restoredFoldersCount: 'Restored folders',
@@ -908,6 +955,11 @@ const AR: AppStrings = {
     downloadCount: (count) =>
       `تم حفظ ${count} ${count === 1 ? 'ملف مشفّر' : 'ملفات مشفّرة'} في Downloads/TeleDrive.`,
     downloadFailedTitle: 'فشل التنزيل',
+    clearSelection: 'إلغاء التحديد',
+    bulkPartialTitle: 'تعذّرت معالجة بعض العناصر',
+    bulkPartialBody: (succeeded, failed) =>
+      `نجح ${succeeded} وفشل ${failed}. تبقى العناصر الفاشلة محددة.`,
+    bulkFailedTitle: 'فشل الإجراء',
   },
   recent: {
     title: 'الأخيرة',
@@ -949,6 +1001,26 @@ const AR: AppStrings = {
     notOpenedYet: 'لم يُفتح بعد',
     items: 'العناصر',
     created: 'تاريخ الإنشاء',
+    share: 'مشاركة',
+    notUploadedYet: 'لم يُرفع إلى تيليجرام بعد',
+    encryption: 'التشفير',
+    encrypted: 'مشفّر',
+    notEncrypted: 'غير مشفّر',
+    totalSize: 'الحجم الكلي',
+    deleteItemTitle: (name) => `حذف «${name}»؟`,
+    deleteItemsTitle: (count) => `حذف ${count} عنصر؟`,
+    deleteFileBody: 'سيُحذف هذا الملف نهائياً ولا يمكن التراجع.',
+    deleteFolderBody: (itemCount) =>
+      itemCount > 0
+        ? `سيُحذف هذا المجلد و${itemCount} عنصر بداخله نهائياً ولا يمكن التراجع.`
+        : 'سيُحذف هذا المجلد نهائياً ولا يمكن التراجع.',
+    deleteItemsBody: (count) =>
+      `سيُحذف ${count} عنصر نهائياً، بما فيه محتويات المجلدات المحددة، ولا يمكن التراجع.`,
+    deleteFailedTitle: 'فشل الحذف',
+    moveFailedTitle: 'فشل النقل',
+    renameFailedTitle: 'فشل إعادة التسمية',
+    openFailedTitle: 'تعذّر فتح الملف',
+    shareFailedTitle: 'فشلت المشاركة',
   },
   uploadMenu: {
     newFolder: 'مجلد جديد',
@@ -1278,6 +1350,7 @@ const AR: AppStrings = {
     stageRebuilding: 'إعادة بناء المكتبة',
     stageVerifying: 'التحقق من الاستعادة',
     stageCompleted: 'اكتملت',
+    stagePartial: 'اكتملت جزئياً',
     stageFailed: 'فشلت',
     restoredFilesCount: 'الملفات المستعادة',
     restoredFoldersCount: 'المجلدات المستعادة',

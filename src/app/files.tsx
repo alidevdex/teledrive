@@ -1,14 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import {
   ArrowDownToLine,
   ArrowUpDown,
   FolderInput,
-  FolderOpen,
-  Info,
   LayoutGrid,
   List,
-  Pencil,
-  Share2,
   Trash2,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
@@ -18,10 +14,16 @@ import { useTeleDriveState } from '@/core/AppStateProvider';
 import { formatFileSize, formatShortDate } from '@/core/format';
 import { useAppI18n } from '@/core/i18n';
 import {
+  DeleteConfirmationDialog,
   FileActionMode,
   FileActionSheets,
   FileActionTarget,
+  FileContextMenuSheet,
   FilesBrowserContent,
+  runBulk,
+  selectionAfterBulk,
+  summarizeSelection,
+  useStoredFileActions,
   FilesFileNode,
   FilesFilterCategory,
   FilesFolderNode,
@@ -35,10 +37,8 @@ import {
   FloatingSelectionBar,
   GlassContextMenu,
   GlassModalSheet,
-  LiquidGlassBackdrop,
   ScreenHeader,
-  TeleDriveBottomNav,
-  TeleDriveUploadAction,
+  useShellChromeOverrides,
 } from '@/ui/components';
 import {
   TeleDriveIcons,
@@ -64,7 +64,7 @@ const VALID_FILTER_CATEGORIES = new Set<FilesFilterCategory>([
  */
 export default function TeleDriveFilesScreen() {
   const theme = useTeleDriveTheme();
-  const { isArabic, rtl, t } = useAppI18n();
+  const { rtl, t } = useAppI18n();
   const params = useLocalSearchParams<{ category?: string }>();
   const initialCategory: FilesFilterCategory =
     params.category && VALID_FILTER_CATEGORIES.has(params.category as FilesFilterCategory)
@@ -85,105 +85,102 @@ export default function TeleDriveFilesScreen() {
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [folderTrailIds, setFolderTrailIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [contextTarget, setContextTarget] = useState<
-    { kind: 'folder'; item: FilesFolderNode } | { kind: 'file'; item: FilesFileNode } | null
-  >(null);
+  const [contextTarget, setContextTarget] = useState<FileActionTarget | null>(null);
   const [actionTarget, setActionTarget] = useState<FileActionTarget | null>(null);
   const [actionMode, setActionMode] = useState<FileActionMode>(null);
+  const [bulkMoveTargets, setBulkMoveTargets] = useState<FileActionTarget[] | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const {
     account,
-    settings,
     folders: storedFolders,
     files: storedFiles,
-    openFile,
     downloadFile,
-    shareFile,
     deleteFile,
     deleteFolder,
   } = useTeleDriveState();
+  const storedFileActions = useStoredFileActions();
 
-  const promptSignInForDownload = () => {
-    Alert.alert(
-      t.files.downloadUnavailableTitle,
-      t.files.downloadUnavailableBody,
-      [
-        { text: t.actions.cancel, style: 'cancel' },
-        { text: t.uploadMenu.signIn, onPress: () => router.push('/auth') },
-      ],
-    );
-  };
-
-  const handleDownloadFile = async (fileItem: FilesFileNode) => {
-    if (!account.connected) {
-      promptSignInForDownload();
-      return;
-    }
-    try {
-      await downloadFile(fileItem.id);
-    } catch (error) {
-      Alert.alert(
-        t.files.downloadFailedTitle,
-        error instanceof Error ? error.message : t.files.downloadFailedTitle,
-      );
-    }
-  };
+  const selection = summarizeSelection(selectedIds, storedFiles, storedFolders);
+  const validSelectedIds = selectedIds.filter(
+    (id) => selection.fileIds.includes(id) || selection.folderIds.includes(id),
+  );
 
   const handleBulkDownload = async () => {
+    if (bulkBusy || selection.downloadableFileIds.length === 0) return;
     if (!account.connected) {
-      promptSignInForDownload();
-      setSelectedIds([]);
+      storedFileActions.promptSignIn();
       return;
     }
-    const fileIds = selectedIds.filter((id) =>
-      storedFiles.some((f) => f.id === id),
-    );
-    setSelectedIds([]);
-    if (fileIds.length === 0) return;
-
-    let lastError: string | null = null;
-    for (const id of fileIds) {
-      try {
+    setBulkBusy(true);
+    try {
+      const result = await runBulk(selection.downloadableFileIds, async (id) => {
         await downloadFile(id);
-      } catch (error) {
-        lastError =
-          error instanceof Error ? error.message : t.files.downloadFailedTitle;
+      });
+      // Downloaded files leave the selection; folders, not-yet-uploaded
+      // files, and failures stay selected so nothing is silently dropped.
+      const downloaded = new Set(result.succeededIds);
+      setSelectedIds((prev) => prev.filter((id) => !downloaded.has(id)));
+      const notDownloaded =
+        result.failed.length + selection.undownloadableFileIds.length;
+      if (notDownloaded > 0 && result.succeededIds.length > 0) {
+        Alert.alert(
+          t.files.bulkPartialTitle,
+          t.files.bulkPartialBody(result.succeededIds.length, notDownloaded),
+        );
+      } else if (result.failed.length > 0) {
+        const first = result.failed[0]?.error;
+        Alert.alert(
+          t.files.downloadFailedTitle,
+          first instanceof Error ? first.message : t.files.downloadFailedTitle,
+        );
       }
-    }
-    if (lastError) {
-      Alert.alert(t.files.downloadFailedTitle, lastError);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
-  const handleBulkDelete = () => {
-    const idsToDelete = [...selectedIds];
-    if (idsToDelete.length === 0) return;
-    Alert.alert(
-      t.actions.delete,
-      isArabic
-        ? `هل تريد حذف ${idsToDelete.length} عناصر محددة؟`
-        : `Delete ${idsToDelete.length} selected ${idsToDelete.length === 1 ? 'item' : 'items'}?`,
-      [
-        { text: t.actions.cancel, style: 'cancel' },
-        {
-          text: t.actions.delete,
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              const folderIds = new Set(storedFolders.map((f) => f.id));
-              for (const id of idsToDelete) {
-                if (folderIds.has(id)) {
-                  await deleteFolder(id);
-                } else {
-                  await deleteFile(id);
-                }
-              }
-              setSelectedIds([]);
-            })();
-          },
-        },
-      ],
-    );
+  const confirmBulkDelete = async () => {
+    if (bulkBusy || selection.total === 0) return;
+    setBulkBusy(true);
+    setBulkDeleteError(null);
+    try {
+      const folderIdSet = new Set(selection.folderIds);
+      const result = await runBulk(validSelectedIds, async (id) => {
+        if (folderIdSet.has(id)) await deleteFolder(id);
+        else await deleteFile(id);
+      });
+      if (result.failed.length === 0) {
+        setSelectedIds([]);
+        setBulkDeleteOpen(false);
+      } else if (result.succeededIds.length > 0) {
+        setSelectedIds(selectionAfterBulk(result));
+        setBulkDeleteOpen(false);
+        Alert.alert(
+          t.files.bulkPartialTitle,
+          t.files.bulkPartialBody(result.succeededIds.length, result.failed.length),
+        );
+      } else {
+        const first = result.failed[0]?.error;
+        setBulkDeleteError(
+          first instanceof Error ? first.message : t.actions.deleteFailedTitle,
+        );
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const openBulkMove = () => {
+    if (bulkBusy || selection.total === 0) return;
+    setBulkMoveTargets([
+      ...selection.folderIds.map((id) => ({ kind: 'folder' as const, id })),
+      ...selection.fileIds.map((id) => ({ kind: 'file' as const, id })),
+    ]);
+    setActionTarget(null);
+    setActionMode('move');
   };
 
   const allFolders: FilesFolderNode[] = useMemo(
@@ -218,6 +215,12 @@ export default function TeleDriveFilesScreen() {
 
   const currentFolderId =
     folderTrailIds.length > 0 ? folderTrailIds[folderTrailIds.length - 1] : null;
+
+  // Persistent shell (root layout) owns nav + upload; publish folder/selection.
+  useShellChromeOverrides({
+    uploadFolderId: currentFolderId,
+    chromeHidden: selectedIds.length > 0,
+  });
 
   const trail = useMemo(
     () =>
@@ -276,6 +279,17 @@ export default function TeleDriveFilesScreen() {
     );
   };
 
+  // Long press selects the item (never deselects) and opens its menu.
+  const longPressItem = (target: FileActionTarget) => {
+    setSelectedIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+    setContextTarget(target);
+  };
+
+  const openFolder = (folderId: string) => {
+    setSelectedIds([]);
+    setFolderTrailIds((prev) => [...prev, folderId]);
+  };
+
   const applySort = (field: FilesSortField) => {
     if (sortField === field) {
       setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -288,7 +302,7 @@ export default function TeleDriveFilesScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <LiquidGlassBackdrop style={styles.backdrop}>
+      <View style={styles.backdrop}>
         <ScreenHeader title={t.files.title} />
 
         <ScrollView
@@ -312,12 +326,18 @@ export default function TeleDriveFilesScreen() {
             <View style={styles.breadcrumbsWrap}>
               <FolderBreadcrumbs
                 trail={trail}
-                onNavigateRoot={() => setFolderTrailIds([])}
+                onNavigateRoot={() => { setSelectedIds([]); setFolderTrailIds([]); }}
                 onNavigateFolder={(id) => {
                   const idx = folderTrailIds.indexOf(id);
-                  if (idx >= 0) setFolderTrailIds(folderTrailIds.slice(0, idx + 1));
+                  if (idx >= 0) {
+                    setSelectedIds([]);
+                    setFolderTrailIds(folderTrailIds.slice(0, idx + 1));
+                  }
                 }}
-                onBack={() => setFolderTrailIds((prev) => prev.slice(0, -1))}
+                onBack={() => {
+                  setSelectedIds([]);
+                  setFolderTrailIds((prev) => prev.slice(0, -1));
+                }}
               />
             </View>
             <View
@@ -368,27 +388,28 @@ export default function TeleDriveFilesScreen() {
             viewMode={viewMode}
             folders={visibleFolders}
             files={visibleFiles}
-            selectedIds={selectedIds}
+            selectedIds={validSelectedIds}
             searchQuery={searchQuery}
-            onOpenFolder={(folder) => setFolderTrailIds((prev) => [...prev, folder.id])}
-            onFolderMenu={(item) => setContextTarget({ kind: 'folder', item })}
-            onOpenFile={(item) => setContextTarget({ kind: 'file', item })}
-            onFileMenu={(item) => setContextTarget({ kind: 'file', item })}
+            onOpenFolder={(folder) => openFolder(folder.id)}
+            onFolderMenu={(item) => setContextTarget({ kind: 'folder', id: item.id })}
+            onOpenFile={(item) => storedFileActions.open(item.id)}
+            onFileMenu={(item) => setContextTarget({ kind: 'file', id: item.id })}
             onToggleSelect={toggleSelect}
+            onFolderLongPress={(folder) =>
+              longPressItem({ kind: 'folder', id: folder.id })
+            }
+            onFileLongPress={(file) => longPressItem({ kind: 'file', id: file.id })}
           />
         </ScrollView>
-      </LiquidGlassBackdrop>
+      </View>
 
-      {/* Independent Google Drive-style Upload FAB & Action Menu */}
-      {selectedIds.length === 0 ? (
-        <TeleDriveUploadAction currentFolderId={currentFolderId} />
-      ) : null}
-
-      {/* 7. 4-Destination Floating Navigation (Files active) or Selection Bar */}
-      {selectedIds.length > 0 ? (
+      {/* Selection bar replaces the persistent shell chrome while selecting */}
+      {selection.total > 0 ? (
         <FloatingSelectionBar
-          selectedCount={selectedIds.length}
+          selectedCount={selection.total}
           selectedLabel={t.files.selected}
+          totalCount={visibleFolders.length + visibleFiles.length}
+          busy={bulkBusy}
           onSelectAll={() =>
             setSelectedIds([
               ...visibleFolders.map((f) => f.id),
@@ -397,19 +418,36 @@ export default function TeleDriveFilesScreen() {
           }
           onClear={() => setSelectedIds([])}
           actions={[
+            ...(selection.fileIds.length > 0
+              ? [
+                  {
+                    key: 'download',
+                    label: t.actions.download,
+                    disabled: !selection.canDownload,
+                    icon: (
+                      <ArrowDownToLine
+                        size={20}
+                        color={theme.accent}
+                        strokeWidth={TeleDriveIcons.strokeWidth}
+                      />
+                    ),
+                    onPress: () => {
+                      void handleBulkDownload();
+                    },
+                  },
+                ]
+              : []),
             {
-              key: 'download',
-              label: t.actions.download,
+              key: 'move',
+              label: t.actions.move,
               icon: (
-                <ArrowDownToLine
-                  size={18}
+                <FolderInput
+                  size={20}
                   color={theme.accent}
                   strokeWidth={TeleDriveIcons.strokeWidth}
                 />
               ),
-              onPress: () => {
-                void handleBulkDownload();
-              },
+              onPress: openBulkMove,
             },
             {
               key: 'delete',
@@ -417,18 +455,19 @@ export default function TeleDriveFilesScreen() {
               destructive: true,
               icon: (
                 <Trash2
-                  size={18}
+                  size={20}
                   color={theme.danger}
                   strokeWidth={TeleDriveIcons.strokeWidth}
                 />
               ),
-              onPress: handleBulkDelete,
+              onPress: () => {
+                setBulkDeleteError(null);
+                setBulkDeleteOpen(true);
+              },
             },
           ]}
         />
-      ) : (
-        <TeleDriveBottomNav activeKey="files" />
-      )}
+      ) : null}
 
       {/* Sort Sheet (Google Drive Order Options) */}
       <GlassModalSheet
@@ -446,194 +485,45 @@ export default function TeleDriveFilesScreen() {
         />
       </GlassModalSheet>
 
-      {/* File / Folder Context Menu Sheet */}
-      <GlassModalSheet
-        visible={contextTarget !== null}
-        title={
-          contextTarget
-            ? contextTarget.kind === 'file'
-              ? `${contextTarget.item.name}.${contextTarget.item.extension}`
-              : contextTarget.item.name
-            : undefined
-        }
+      {/* File / Folder Context Menu (shared, state-aware, delete confirms) */}
+      <FileContextMenuSheet
+        target={contextTarget}
         onClose={() => setContextTarget(null)}
-      >
-        {contextTarget ? (
-          <GlassContextMenu
-            items={[
-              {
-                key: 'open',
-                label: t.actions.open,
-                icon: (
-                  <FolderOpen
-                    size={16}
-                    color={theme.accent}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const target = contextTarget;
-                  setContextTarget(null);
-                  if (target.kind === 'folder') {
-                    setFolderTrailIds((prev) => [...prev, target.item.id]);
-                  } else {
-                    void openFile(target.item.id).catch((error) => {
-                      Alert.alert(
-                        t.files.downloadFailedTitle,
-                        error instanceof Error
-                          ? error.message
-                          : t.files.downloadFailedTitle,
-                      );
-                    });
-                  }
-                },
-              },
-              ...(contextTarget.kind === 'file'
-                ? [
-                    {
-                      key: 'download',
-                      label: t.actions.download,
-                      icon: (
-                        <ArrowDownToLine
-                          size={16}
-                          color={theme.accent}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      ),
-                      onPress: () => {
-                        const fileItem = contextTarget.item;
-                        setContextTarget(null);
-                        void handleDownloadFile(fileItem);
-                      },
-                    },
-                    {
-                      key: 'share',
-                      label: isArabic ? 'مشاركة' : 'Share',
-                      icon: (
-                        <Share2
-                          size={16}
-                          color={theme.accentSecondary}
-                          strokeWidth={TeleDriveIcons.strokeWidth}
-                        />
-                      ),
-                      onPress: () => {
-                        const fileItem = contextTarget.item;
-                        setContextTarget(null);
-                        void shareFile(fileItem.id).catch((error) => {
-                          Alert.alert(
-                            t.files.downloadFailedTitle,
-                            error instanceof Error
-                              ? error.message
-                              : t.files.downloadFailedTitle,
-                          );
-                        });
-                      },
-                    },
-                  ]
-                : []),
-              {
-                key: 'rename',
-                label: t.actions.rename,
-                icon: (
-                  <Pencil
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({
-                    kind: contextTarget.kind,
-                    id: contextTarget.item.id,
-                  });
-                  setActionMode('rename');
-                  setContextTarget(null);
-                },
-              },
-              {
-                key: 'move',
-                label: t.actions.move,
-                icon: (
-                  <FolderInput
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({
-                    kind: contextTarget.kind,
-                    id: contextTarget.item.id,
-                  });
-                  setActionMode('move');
-                  setContextTarget(null);
-                },
-              },
-              {
-                key: 'details',
-                label: t.actions.details,
-                icon: (
-                  <Info
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({
-                    kind: contextTarget.kind,
-                    id: contextTarget.item.id,
-                  });
-                  setActionMode('details');
-                  setContextTarget(null);
-                },
-              },
-              {
-                key: 'delete',
-                label: t.actions.delete,
-                destructive: true,
-                icon: (
-                  <Trash2
-                    size={16}
-                    color={theme.danger}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const target = contextTarget;
-                  setContextTarget(null);
-                  const displayName =
-                    target.kind === 'folder'
-                      ? target.item.name
-                      : `${target.item.name}.${target.item.extension}`;
-                  Alert.alert(t.actions.delete, displayName, [
-                    { text: t.actions.cancel, style: 'cancel' },
-                    {
-                      text: t.actions.delete,
-                      style: 'destructive',
-                      onPress: () => {
-                        if (target.kind === 'folder') {
-                          void deleteFolder(target.item.id);
-                        } else {
-                          void deleteFile(target.item.id);
-                        }
-                      },
-                    },
-                  ]);
-                },
-              },
-            ]}
-          />
-        ) : null}
-      </GlassModalSheet>
+        onOpenFolder={openFolder}
+        onRequestSheetAction={(mode, target) => {
+          setBulkMoveTargets(null);
+          setActionTarget(target);
+          setActionMode(mode);
+        }}
+        onDeleted={(deleted) =>
+          setSelectedIds((prev) => prev.filter((id) => id !== deleted.id))
+        }
+      />
 
       <FileActionSheets
         target={actionTarget}
         mode={actionMode}
+        bulkMoveTargets={bulkMoveTargets}
+        onBulkMoveComplete={(result) =>
+          setSelectedIds(selectionAfterBulk(result))
+        }
         onClose={() => {
           setActionMode(null);
           setActionTarget(null);
+          setBulkMoveTargets(null);
         }}
+      />
+
+      <DeleteConfirmationDialog
+        visible={bulkDeleteOpen}
+        title={t.actions.deleteItemsTitle(selection.total)}
+        body={t.actions.deleteItemsBody(selection.total)}
+        busy={bulkBusy}
+        errorMessage={bulkDeleteError}
+        onCancel={() => {
+          if (!bulkBusy) setBulkDeleteOpen(false);
+        }}
+        onConfirm={() => void confirmBulkDelete()}
       />
     </View>
   );

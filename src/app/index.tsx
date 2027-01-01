@@ -1,21 +1,7 @@
 import { Redirect, router } from 'expo-router';
-import {
-  ArrowDown,
-  ArrowDownToLine,
-  Cloud,
-  FolderInput,
-  FolderOpen,
-  Info,
-  LayoutGrid,
-  List,
-  Pencil,
-  Share2,
-  Trash2,
-  User,
-} from 'lucide-react-native';
+import { ArrowDown, Cloud, LayoutGrid, List, User } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,6 +18,8 @@ import {
   FileActionMode,
   FileActionSheets,
   FileActionTarget,
+  FileContextMenuSheet,
+  useStoredFileActions,
 } from '@/features/files';
 import {
   HomeFileItem,
@@ -43,13 +31,6 @@ import {
   RecentFilesList,
   StorageOverviewCard,
 } from '@/features/home';
-import {
-  GlassContextMenu,
-  GlassModalSheet,
-  LiquidGlassBackdrop,
-  TeleDriveBottomNav,
-  TeleDriveUploadAction,
-} from '@/ui/components';
 import {
   TeleDriveIcons,
   TeleDriveRadii,
@@ -90,35 +71,10 @@ export default function TeleDriveHomeScreen() {
     account,
     folders: storedFolders,
     files: storedFiles,
-    openFile,
-    downloadFile,
-    shareFile,
-    deleteFile,
   } = useTeleDriveState();
+  const storedFileActions = useStoredFileActions();
   const { state: updateState, openDialog: openUpdateDialog } = useUpdateManager();
   const showUpdateIndicator = hasCompatibleAvailableUpdate(updateState);
-
-  const handleDownloadFile = async (fileItem: HomeFileItem) => {
-    if (!account.connected) {
-      Alert.alert(
-        t.files.downloadUnavailableTitle,
-        t.files.downloadUnavailableBody,
-        [
-          { text: t.actions.cancel, style: 'cancel' },
-          { text: t.uploadMenu.signIn, onPress: () => router.push('/auth') },
-        ],
-      );
-      return;
-    }
-    try {
-      await downloadFile(fileItem.id);
-    } catch (error) {
-      Alert.alert(
-        t.files.downloadFailedTitle,
-        error instanceof Error ? error.message : t.files.downloadFailedTitle,
-      );
-    }
-  };
 
   const folders: HomeFolderItem[] = useMemo(
     () =>
@@ -185,7 +141,7 @@ export default function TeleDriveHomeScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <LiquidGlassBackdrop style={styles.backdrop}>
+      <View style={styles.backdrop}>
         {/* Compact Top App Bar */}
         <View
           style={[
@@ -381,174 +337,25 @@ export default function TeleDriveHomeScreen() {
                   setActionTarget({ kind: 'file', id: file.id });
                   setActionMode('details');
                 } else {
-                  void openFile(file.id);
+                  storedFileActions.open(file.id);
                 }
               }}
               onOpenMenu={(file) => setSelectedFile(file)}
+              onLongPressFile={(file) => setSelectedFile(file)}
             />
           </View>
         </ScrollView>
-      </LiquidGlassBackdrop>
+      </View>
 
-      {/* Independent Google Drive-style Upload FAB & Action Menu */}
-      <TeleDriveUploadAction />
-
-      {/* 4-Item Floating Liquid Glass Navigation (Home always active here) */}
-      <TeleDriveBottomNav activeKey="home" />
-
-      {/* File Actions Sheet */}
-      <GlassModalSheet
-        visible={selectedFile !== null}
-        title={selectedFile ? `${selectedFile.name}.${selectedFile.extension}` : undefined}
+      {/* File context menu (shared, state-aware, delete confirms) */}
+      <FileContextMenuSheet
+        target={selectedFile ? { kind: 'file', id: selectedFile.id } : null}
         onClose={() => setSelectedFile(null)}
-      >
-        {selectedFile ? (
-          <GlassContextMenu
-            items={[
-              {
-                key: 'open',
-                label: t.actions.open,
-                icon: (
-                  <FolderOpen
-                    size={16}
-                    color={theme.accent}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const fileItem = selectedFile;
-                  setSelectedFile(null);
-                  void openFile(fileItem.id).catch((error) => {
-                    Alert.alert(
-                      t.files.downloadFailedTitle,
-                      error instanceof Error
-                        ? error.message
-                        : t.files.downloadFailedTitle,
-                    );
-                  });
-                },
-              },
-              {
-                key: 'download',
-                label: t.actions.download,
-                icon: (
-                  <ArrowDownToLine
-                    size={16}
-                    color={theme.accent}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const fileItem = selectedFile;
-                  setSelectedFile(null);
-                  void handleDownloadFile(fileItem);
-                },
-              },
-              {
-                key: 'share',
-                label: isArabic ? 'مشاركة' : 'Share',
-                icon: (
-                  <Share2
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const fileItem = selectedFile;
-                  setSelectedFile(null);
-                  void shareFile(fileItem.id).catch((error) => {
-                    Alert.alert(
-                      t.files.downloadFailedTitle,
-                      error instanceof Error
-                        ? error.message
-                        : t.files.downloadFailedTitle,
-                    );
-                  });
-                },
-              },
-              {
-                key: 'rename',
-                label: t.actions.rename,
-                icon: (
-                  <Pencil
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({ kind: 'file', id: selectedFile.id });
-                  setActionMode('rename');
-                  setSelectedFile(null);
-                },
-              },
-              {
-                key: 'move',
-                label: t.actions.move,
-                icon: (
-                  <FolderInput
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({ kind: 'file', id: selectedFile.id });
-                  setActionMode('move');
-                  setSelectedFile(null);
-                },
-              },
-              {
-                key: 'info',
-                label: t.actions.fileInfo,
-                icon: (
-                  <Info
-                    size={16}
-                    color={theme.accentSecondary}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  setActionTarget({ kind: 'file', id: selectedFile.id });
-                  setActionMode('details');
-                  setSelectedFile(null);
-                },
-              },
-              {
-                key: 'delete',
-                label: t.actions.delete,
-                destructive: true,
-                icon: (
-                  <Trash2
-                    size={16}
-                    color={theme.danger}
-                    strokeWidth={TeleDriveIcons.strokeWidth}
-                  />
-                ),
-                onPress: () => {
-                  const targetFile = selectedFile;
-                  setSelectedFile(null);
-                  Alert.alert(
-                    t.actions.delete,
-                    `${targetFile.name}.${targetFile.extension}`,
-                    [
-                      { text: t.actions.cancel, style: 'cancel' },
-                      {
-                        text: t.actions.delete,
-                        style: 'destructive',
-                        onPress: () => {
-                          void deleteFile(targetFile.id);
-                        },
-                      },
-                    ],
-                  );
-                },
-              },
-            ]}
-          />
-        ) : null}
-      </GlassModalSheet>
+        onRequestSheetAction={(mode, target) => {
+          setActionTarget(target);
+          setActionMode(mode);
+        }}
+      />
 
       <FileActionSheets
         target={actionTarget}
